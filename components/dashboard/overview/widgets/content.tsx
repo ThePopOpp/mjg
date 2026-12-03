@@ -150,24 +150,25 @@ export function DevRequestsWidget() {
 
 type StewardUsage = {
   members: { everUsed: number; activeInRange: number };
-  conversations: { total: number; startedInRange: number };
-  replies: { total: number; inputTokens: number; outputTokens: number };
+  conversations: { total: number; activeInRange: number };
+  replies: { total: number };
+  time: { minutes: number };
   ordersInRange: { paid: number; paidAmountMinor: number };
 };
 
 export function StewardUsageWidget() {
   const state = useWidgetData<StewardUsage>("steward", undefined, 600_000);
   return (
-    <WidgetCard icon={Sparkles} title="Steward · 30 days" href="/dashboard/steward">
+    <WidgetCard icon={Sparkles} title="Steward · 30 days" href="/dashboard/steward/analytics">
       <Load state={state}>
         {(d) => (
           <dl className="grid grid-cols-2 gap-2">
             {[
               ["Active members", d.members.activeInRange],
               ["Members ever", d.members.everUsed],
-              ["New conversations", d.conversations.startedInRange],
+              ["Conversations", d.conversations.activeInRange],
               ["Replies", d.replies.total],
-              ["Tokens used", d.replies.inputTokens + d.replies.outputTokens],
+              ["Minutes used", d.time.minutes],
               ["Paid orders", d.ordersInRange.paid],
             ].map(([k, v]) => (
               <div key={k as string} className="rounded-xl bg-muted/50 p-2.5">

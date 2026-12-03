@@ -6,7 +6,6 @@ import { getScopeContent } from "@/lib/marketing/content/read";
 import { globalFramework, globalJoinForm } from "@/lib/marketing/content/scopes/global";
 import { pageHome } from "@/lib/marketing/content/scopes/page-home";
 import { Book3D } from "../book-3d";
-import { ChatMock } from "../chat-mock";
 import { CheckInDemo } from "../check-in-demo";
 import { FrameworkExplorer } from "../framework-explorer";
 import { JoinJourneyForm } from "../join-journey-form";
@@ -34,7 +33,7 @@ export async function HomePage() {
     getScopeContent(globalFramework),
     getScopeContent(globalJoinForm),
   ]);
-  const { hero, awaken, firstStep, engage, blueprint, steward, grow, book, michael, join } = c;
+  const { hero, awaken, firstStep, engage, blueprint, grow, book, michael, join } = c;
 
   return (
     <>
@@ -161,21 +160,7 @@ export async function HomePage() {
         </Split>
       </Band>
 
-      {/* 06 · Meet Steward */}
-      <Band tone="dark">
-        <Split>
-          <div>
-            <SectionIntro eyebrow={steward.eyebrow} title={steward.title} lead={steward.lead} body={steward.body} />
-            <Actions>
-              <ButtonLink cta={steward.primaryCta} variant="gold" />
-              <ButtonLink cta={steward.secondaryCta} variant="ghost" />
-            </Actions>
-          </div>
-          <ChatMock messages={steward.messages} proposal={steward.proposal} heading="Steward · Guide conversation" />
-        </Split>
-      </Band>
-
-      {/* 07 · Grow Together */}
+      {/* 06 · Grow Together */}
       <Band>
         <Split reverse>
           <div>
@@ -193,7 +178,7 @@ export async function HomePage() {
         </Split>
       </Band>
 
-      {/* 08 · The Book */}
+      {/* 07 · The Book */}
       <Band tone="muted">
         <Split>
           <div>
@@ -212,7 +197,7 @@ export async function HomePage() {
         </Split>
       </Band>
 
-      {/* 09 · Michael */}
+      {/* 08 · Michael */}
       <Band flush>
         <Split align="end" className="md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
           <div className="flex justify-center md:justify-start">
@@ -237,7 +222,7 @@ export async function HomePage() {
         </Split>
       </Band>
 
-      {/* 10 · Stay Connected */}
+      {/* 09 · Stay Connected */}
       <Band tone="dark" id="join">
         <Split className="md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
           <div>

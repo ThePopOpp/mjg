@@ -8,8 +8,10 @@ import { sessionOwnedBy } from "@/lib/steward/session-owners";
 //
 // Registered by the member's own browser on their first message, not by the
 // agent: the browser knows both the session id and what they typed, and the
-// member's session authenticates it. Nothing here needs the service credential,
-// and the agent never writes to this table.
+// member's session authenticates it. Nothing here needs the service credential.
+// The usage recorder (steward_usage_record) may create the row first, titled
+// "New conversation", so a member who leaves early keeps their chat; this then
+// fills in the title.
 //
 // Only a title is stored — their own first words, trimmed. Not a summary a
 // model wrote about them, and not the conversation.
@@ -74,7 +76,7 @@ export async function POST(request: Request) {
   // insert sets profile_id from the verified session.
   const { data: existing } = await db
     .from("steward_conversations")
-    .select("id, profile_id")
+    .select("id, profile_id, title")
     .eq("session_id", sessionId)
     .maybeSingle();
 
@@ -84,7 +86,10 @@ export async function POST(request: Request) {
     }
     await db
       .from("steward_conversations")
-      .update({ last_active_at: new Date().toISOString() })
+      .update({
+        last_active_at: new Date().toISOString(),
+        ...(existing.title === "New conversation" && rawTitle ? { title } : {}),
+      })
       .eq("id", existing.id as string);
     return NextResponse.json({ ok: true });
   }

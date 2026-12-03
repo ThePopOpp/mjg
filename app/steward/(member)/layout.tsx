@@ -3,6 +3,7 @@ import { getCurrentProfile } from "@/lib/auth/server";
 import { SiteNav } from "@/components/public-site/site-nav";
 import { publicSiteUrl } from "@/lib/public-site/static-pages";
 import { MemberSidebar, MemberSidebarMobile } from "@/components/steward/member-sidebar";
+import { UsageHeartbeat } from "@/components/steward/usage-heartbeat";
 import { EXAMPLE_BLUEPRINT } from "@/lib/steward/blueprint";
 import { listActiveEntitlements } from "@/lib/steward/orders";
 
@@ -43,6 +44,7 @@ export default async function StewardMemberLayout({ children }: { children: Reac
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">
       {/* Signed in by construction: the redirect above admits no one else. */}
+      <UsageHeartbeat />
       <SiteNav siteUrl={publicSiteUrl()} signedIn />
 
       <div className="mx-auto grid min-h-0 w-full max-w-[1160px] flex-1 grid-cols-1 md:grid-cols-[244px_minmax(0,1fr)] md:px-8">

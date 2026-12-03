@@ -8,6 +8,7 @@
     "start": "eve start",
     "test:auth": "node tests/supabase-principal.test.mjs",
     "check": "eve info",
+    "test:usage": "node --experimental-strip-types --no-warnings --test tests/usage-hook.test.mjs",
     "test:ownership": "node --experimental-strip-types --test tests/session-ownership.test.mjs"
   },
   "dependencies": {

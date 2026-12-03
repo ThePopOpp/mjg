@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { CONVERSATION_CHOICES, STEWARD_OPENING_LINE, type ConversationChoice } from "@/lib/steward/blueprint";
 import { CONVERSATIONS_CHANGED_EVENT, NEW_CONVERSATION_EVENT } from "@/components/steward/member-sidebar";
+import { STEWARD_BUSY_EVENT } from "@/components/steward/usage-heartbeat";
 import { readPending } from "@/components/assessments/use-assessment-autosave";
 import { stewardHandoffOpener } from "@/lib/assessments/steward-handoff";
 
@@ -284,6 +285,13 @@ export function LiveConversation({ sessionId: reopen = null }: { sessionId?: str
   });
 
   const busy = agent.status === "submitted" || agent.status === "streaming" || agent.status === "resuming";
+  // Time spent while Steward replies counts as time in Steward.
+  React.useEffect(() => {
+    window.dispatchEvent(new CustomEvent(STEWARD_BUSY_EVENT, { detail: busy }));
+    return () => {
+      window.dispatchEvent(new CustomEvent(STEWARD_BUSY_EVENT, { detail: false }));
+    };
+  }, [busy]);
   // Flat, UIMessage-shaped projection. `conversation.turns` is a record of
   // runtime turns, not the renderable transcript — the messages live here.
   const messages = agent.conversation?.messages ?? [];

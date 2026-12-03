@@ -1,3 +1,4 @@
+import { getStewardReport } from "@/lib/steward/analytics";
 import { getStewardMemberStatus, getStewardUsageSummary } from "@/lib/steward/admin-usage";
 import { listStewardConfigGroup, setStewardConfig } from "@/lib/steward/config";
 import { getPublishedMedia, getPublishedNews } from "@/lib/facilitator/content";
@@ -21,12 +22,26 @@ const STEWARD_SETTING_GROUPS = ["agent", "retention"];
 const stewardUsage: ToolDef = {
   name: "steward_usage_summary",
   title: "Steward usage",
-  description: "Counts only: members using Steward, conversations, replies by model and status, tokens, Blueprints by edition, active access and orders over the last N days. No conversation or Blueprint content.",
+  description: "Counts only, staff left out: members using Steward, visits, time, conversations, replies, tokens by model, Blueprints by edition, active access and orders over the last N days. No conversation or Blueprint content.",
   domain: "people",
   inputSchema: { type: "object", properties: { days: { type: "integer", minimum: 1, maximum: 365, description: "Default 30." } } },
   risk: "read",
   minRole: "super_admin",
   run: async (a: { days?: number }) => getStewardUsageSummary(a.days ?? 30),
+};
+
+const stewardAnalytics: ToolDef = {
+  name: "steward_analytics",
+  title: "Steward Analytics totals",
+  description: "Totals from the Steward Analytics page for the last N days: active and new members, visits, time, messages, features used, return rates, busiest times, reply health. No names and no conversation content.",
+  domain: "people",
+  inputSchema: { type: "object", properties: { days: { type: "integer", minimum: 1, maximum: 365, description: "Default 30." }, include_staff: { type: "boolean", description: "Also count staff testing. Default false." } } },
+  risk: "read",
+  minRole: "super_admin",
+  run: async (a: { days?: number; include_staff?: boolean }) => {
+    const { members: _members, quiet, ...totals } = await getStewardReport(a.days ?? 30, a.include_staff === true);
+    return { ...totals, goneQuiet: quiet.length };
+  },
 };
 
 const stewardMember: ToolDef = {
@@ -312,7 +327,7 @@ const waves: ToolDef = {
 };
 
 export const DASHBOARD_PLUS_TOOLS: ToolDef[] = [
-  stewardUsage, stewardMember, stewardSettingsGet, stewardSettingsUpdate,
+  stewardUsage, stewardAnalytics, stewardMember, stewardSettingsGet, stewardSettingsUpdate,
   portalLibrary,
   dmThreads, dmThread, dmSend,
   reportsRun,

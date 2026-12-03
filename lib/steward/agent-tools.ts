@@ -6,6 +6,7 @@ import { getBlueprint, proposeWording } from "@/lib/steward/blueprint-service";
 import { assessmentDetail, assessmentSnapshot } from "@/lib/steward/assessments";
 import { searchLibrary } from "@/lib/steward/library-search";
 import libraryManifest from "@/steward/library/manifest.json";
+import { recordStewardUsage } from "@/lib/steward/usage";
 import { claimSession, sessionOwnedBy } from "@/lib/steward/session-owners";
 
 // THE ONLY THINGS STEWARD CAN DO.
@@ -261,6 +262,8 @@ export const AGENT_TOOLS = {
   // (steward/agent/lib/session-ownership.ts). No eve tool calls these.
   "session.claim": (profileId: string, args: { sessionId?: unknown }) => claimSession(profileId, args),
   "session.owned": (profileId: string, args: { sessionId?: unknown }) => sessionOwnedBy(profileId, args),
+  // Not a model tool either: counts for Steward Analytics (steward/agent/hooks/usage.ts).
+  "usage.record": (profileId: string, args: unknown) => recordStewardUsage(profileId, args),
 } as const;
 
 export type AgentToolName = keyof typeof AGENT_TOOLS;

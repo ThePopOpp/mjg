@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentProfile } from "@/lib/auth/server";
 import { ROLES } from "@/lib/rbac/roles";
@@ -30,6 +31,10 @@ export default async function StewardSettingsPage() {
         title="Steward"
         description="How long Steward keeps what members tell it, and which AI provider is allowed to see it. Changes take effect without a redeploy."
       />
+
+      <Link href="/dashboard/steward/analytics" className="inline-block text-sm font-medium text-primary hover:underline">
+        See who is using Steward →
+      </Link>
 
       <StewardAccess />
 

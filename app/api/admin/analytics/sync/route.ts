@@ -19,8 +19,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Forbidden." }, { status: 403 });
   }
 
-  const { data, error } = await createSupabaseAdminClient().rpc("analytics_prune");
+  const db = createSupabaseAdminClient();
+  const { data, error } = await db.rpc("analytics_prune");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const steward = await db.rpc("steward_usage_prune");
+  if (steward.error) return NextResponse.json({ error: steward.error.message }, { status: 500 });
   const row = Array.isArray(data) ? data[0] : data;
-  return NextResponse.json({ ok: true, pruned: row ?? null });
+  return NextResponse.json({ ok: true, pruned: row ?? null, steward: steward.data?.[0] ?? null });
 }

@@ -112,6 +112,7 @@ export const dashboardNav: NavEntry[] = [
     kind: "group", label: "Artificial Intelligence", icon: Bot, items: [
       { href: "/dashboard/ai-agent", label: "AI Agent", icon: Bot, permission: PERMISSIONS.MANAGE_SETTINGS },
       { href: "/dashboard/steward", label: "Steward", icon: Sparkles, permission: PERMISSIONS.MANAGE_SETTINGS },
+      { href: "/dashboard/steward/analytics", label: "Steward Analytics", icon: BarChart3, permission: PERMISSIONS.MANAGE_SETTINGS },
       { href: "/dashboard/claude", label: "Claude & Agents", icon: Plug, permission: PERMISSIONS.MANAGE_CONNECTOR },
     ],
   },

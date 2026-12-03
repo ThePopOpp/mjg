@@ -267,20 +267,10 @@ const blueprint = defineSection<Blueprint>({
   },
 });
 
-// ── 06 Meet Steward ──────────────────────────────────────────────────────────
+// ── Example chat (shared with /meet-steward) ─────────────────────────────────
 
 export type ChatMessage = { id: string; from: string; text: string };
 export type ChatProposal = { label: string; text: string; approve: string; edit: string; dismiss: string };
-type StewardBand = {
-  eyebrow: string;
-  title: string;
-  lead: string;
-  body: string;
-  primaryCta: Cta;
-  secondaryCta: Cta;
-  messages: ChatMessage[];
-  proposal: ChatProposal;
-};
 
 export const chatFields: ContentField[] = [
   f.list(
@@ -307,42 +297,13 @@ export const chatFields: ContentField[] = [
   },
 ];
 
-const steward = defineSection<StewardBand>({
-  key: "steward",
-  label: "06 · Meet Steward",
-  fields: [f.eyebrow(), f.title(), f.lead(), f.body(), f.cta("primaryCta", "Primary button"), f.cta("secondaryCta", "Secondary button"), ...chatFields],
-  defaults: {
-    eyebrow: "Meet Steward",
-    title: "Meet Steward, Your Personal Stewardship Guide.",
-    lead: "Creating a plan matters. Living it is where change happens.",
-    body: "Steward helps you reflect, organize your thinking, develop your Personal Stewardship Blueprint, and revisit it as life unfolds. When priorities compete, decisions feel complicated, or habits start slipping, Steward helps you connect your next choice with the life you are building.\n\nYou remain in control. Steward can suggest and clarify; you decide what belongs in your Blueprint.",
-    primaryCta: { label: "Meet Steward", href: "/meet-steward" },
-    secondaryCta: { label: "See How It Works", href: "/meet-steward#demo" },
-    messages: [
-      { id: "m1", from: "member", text: "My work calendar keeps crowding out family. Help me think through what needs to change." },
-      {
-        id: "m2",
-        from: "steward",
-        text: "Your Blueprint names “present with my family on weeknights” as a priority. Three late meetings landed there this week. Would a guardrail help — a hard stop at 5:30 on Tuesdays and Thursdays?",
-      },
-    ],
-    proposal: {
-      label: "Proposed guardrail",
-      text: "“No meetings after 5:30 on Tue/Thu — family dinner is protected.”",
-      approve: "Add to my Blueprint",
-      edit: "Edit",
-      dismiss: "Not now",
-    },
-  },
-});
-
-// ── 07 Grow Together ─────────────────────────────────────────────────────────
+// ── 06 Grow Together ─────────────────────────────────────────────────────────
 
 type Grow = { eyebrow: string; title: string; body: string; primaryCta: Cta; secondaryCta: Cta; photo: MediaValue; secondPhoto: MediaValue; thirdPhoto: MediaValue };
 
 const grow = defineSection<Grow>({
   key: "grow",
-  label: "07 · Grow Together",
+  label: "06 · Grow Together",
   fields: [
     f.eyebrow(),
     f.title(),
@@ -365,13 +326,13 @@ const grow = defineSection<Grow>({
   },
 });
 
-// ── 08 The Book ──────────────────────────────────────────────────────────────
+// ── 07 The Book ──────────────────────────────────────────────────────────────
 
 type Book = { eyebrow: string; title: string; subtitle: string; body: string; primaryCta: Cta; secondaryCta: Cta; cover: MediaValue; model: string };
 
 const book = defineSection<Book>({
   key: "book",
-  label: "08 · The Book",
+  label: "07 · The Book",
   fields: [
     f.eyebrow(),
     f.title(),
@@ -394,13 +355,13 @@ const book = defineSection<Book>({
   },
 });
 
-// ── 09 Michael ───────────────────────────────────────────────────────────────
+// ── 08 Michael ───────────────────────────────────────────────────────────────
 
 type Michael = { eyebrow: string; title: string; body: string; photo: MediaValue; links: { id: string; label: string; href: string }[] };
 
 const michael = defineSection<Michael>({
   key: "michael",
-  label: "09 · Michael",
+  label: "08 · Michael",
   fields: [
     f.eyebrow(),
     f.title(),
@@ -420,13 +381,13 @@ const michael = defineSection<Michael>({
   },
 });
 
-// ── 10 Stay Connected ────────────────────────────────────────────────────────
+// ── 09 Stay Connected ────────────────────────────────────────────────────────
 
 type Join = { eyebrow: string; title: string; lead: string; body: string };
 
 const join = defineSection<Join>({
   key: "join",
-  label: "10 · Stay Connected",
+  label: "09 · Stay Connected",
   fields: [f.eyebrow(), f.title(), f.lead(), f.body()],
   defaults: {
     eyebrow: "Stay Connected",
@@ -452,7 +413,6 @@ export const pageHome = defineScope({
     firstStep,
     engage,
     blueprint,
-    steward,
     grow,
     book,
     michael,

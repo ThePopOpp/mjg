@@ -1,4 +1,5 @@
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { getStewardReport } from "@/lib/steward/analytics";
 
 // Steward as the owner sees it: usage and each member's status. NEVER content —
 // no conversation titles (a member's own first words), messages, transcripts or
@@ -47,7 +48,7 @@ export async function getStewardMemberStatus(email: string) {
     db.from("steward_blueprints").select("edition, created_at, updated_at").eq("profile_id", id).maybeSingle(),
     db.from("steward_entitlements").select("benefit, source, starts_at, ends_at, revoked_at").eq("user_id", id),
     db.from("steward_conversations").select("started_at, last_active_at").eq("profile_id", id),
-    db.from("steward_agent_runs").select("status, started_at").eq("profile_id", id).gte("started_at", new Date(Date.now() - 30 * DAY).toISOString()),
+    db.from("steward_turns").select("status, started_at").eq("profile_id", id).gte("started_at", new Date(Date.now() - 30 * DAY).toISOString()),
     db.from("steward_orders").select("offer_key, status, amount_minor, currency, paid_at, created_at").eq("user_id", id).order("created_at", { ascending: false }),
   ]);
   return memberStatusFrom({
@@ -70,33 +71,25 @@ const tally = (values: (string | null | undefined)[]) => {
 export async function getStewardUsageSummary(days = 30) {
   const db = createSupabaseAdminClient();
   const since = new Date(Date.now() - Math.max(1, days) * DAY).toISOString();
-  const [convos, runs, blueprints, entitlements, orders] = await Promise.all([
-    db.from("steward_conversations").select("profile_id, started_at, last_active_at").limit(20000),
-    db.from("steward_agent_runs").select("status, provider, actual_model, requested_model, input_tokens, output_tokens").gte("started_at", since).limit(50000),
+  const [report, blueprints, entitlements, orders] = await Promise.all([
+    // Members only: staff testing is left out, as on the Steward Analytics page.
+    getStewardReport(Math.max(1, days)),
     db.from("steward_blueprints").select("edition").limit(20000),
     db.from("steward_entitlements").select("benefit, source, starts_at, ends_at, revoked_at").limit(20000),
     db.from("steward_orders").select("status, offer_key, amount_minor, paid_at").gte("created_at", since).limit(20000),
   ]);
-  for (const r of [convos, runs, blueprints, entitlements, orders]) if (r.error) throw new Error(r.error.message);
-  const c = convos.data ?? [];
-  const r = runs.data ?? [];
-  const sinceMs = new Date(since).getTime();
+  for (const r of [blueprints, entitlements, orders]) if (r.error) throw new Error(r.error.message);
   const live = (entitlements.data ?? []).filter((e) => activeNow(e));
   const paid = (orders.data ?? []).filter((o) => o.paid_at);
+  const { health, kpis } = report;
   return {
     rangeDays: days,
-    members: {
-      everUsed: new Set(c.map((x) => x.profile_id)).size,
-      activeInRange: new Set(c.filter((x) => x.last_active_at && new Date(x.last_active_at).getTime() >= sinceMs).map((x) => x.profile_id)).size,
-    },
-    conversations: { total: c.length, startedInRange: c.filter((x) => x.started_at && new Date(x.started_at).getTime() >= sinceMs).length },
-    replies: {
-      total: r.length,
-      byStatus: tally(r.map((x) => x.status)),
-      byModel: tally(r.map((x) => `${x.provider}/${x.actual_model ?? `${x.requested_model} (unconfirmed)`}`)),
-      inputTokens: r.reduce((n, x) => n + (x.input_tokens ?? 0), 0),
-      outputTokens: r.reduce((n, x) => n + (x.output_tokens ?? 0), 0),
-    },
+    countsStaff: false,
+    members: { everUsed: report.everUsed, activeInRange: kpis.active.current, newInRange: kpis.newMembers.current },
+    visits: kpis.visits.current,
+    time: { minutes: Math.round(kpis.seconds.current / 60), averageVisitMinutes: Math.round(kpis.avgSeconds.current / 60), includesEstimates: report.hasEstimates },
+    conversations: { total: report.everChats, activeInRange: health.chats },
+    replies: { total: health.replies, failed: health.failed, unfinished: health.unfinished, averageSeconds: health.avgReplySeconds, tokensByModel: health.tokens },
     blueprints: tally((blueprints.data ?? []).map((b) => b.edition)),
     activeAccess: tally(live.map((e) => `${e.benefit} (${e.source})`)),
     ordersInRange: { total: (orders.data ?? []).length, paid: paid.length, paidAmountMinor: paid.reduce((n, o) => n + (o.amount_minor ?? 0), 0), byStatus: tally((orders.data ?? []).map((o) => o.status)) },
