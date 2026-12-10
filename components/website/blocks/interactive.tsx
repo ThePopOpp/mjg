@@ -150,17 +150,31 @@ export function ContactFormBlock({ props }: { props: Record<string, unknown> }) 
   );
 }
 
+// Newsletter signups use double opt-in (/api/public/newsletter/subscribe sends a
+// confirmation link); nobody is subscribed until they confirm.
 export function NewsletterBlock({ props }: { props: Record<string, unknown> }) {
-  const { state, error, submit } = useFormPost("website_newsletter");
+  const [state, setState] = React.useState<FormState>("idle");
+  const [error, setError] = React.useState("");
   const centered = (props.align ?? "left") === "center";
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    await submit({
-      first_name: String(data.get("first_name") ?? ""),
-      email: String(data.get("email") ?? ""),
-    });
+    setState("sending");
+    setError("");
+    try {
+      const res = await fetch("/api/public/newsletter/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ firstName: String(data.get("first_name") ?? ""), email: String(data.get("email") ?? ""), website: String(data.get("website") ?? "") }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || body?.ok === false) throw new Error(body?.fields?.email || body?.fields?.firstName || body?.error || "Something went wrong. Please try again.");
+      setState("sent");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      setState("error");
+    }
   }
 
   return (
@@ -169,7 +183,7 @@ export function NewsletterBlock({ props }: { props: Record<string, unknown> }) {
       <div className={cn("mt-6 max-w-xl", centered && "mx-auto")}>
         {state === "sent" ? (
           <p role="status" className="rounded-lg border border-[#b88a4a]/40 bg-[#b88a4a]/10 px-4 py-3 text-[15px]">
-            You&rsquo;re on the list — thank you.
+            Almost done: check your inbox and confirm your subscription.
           </p>
         ) : (
           <form onSubmit={onSubmit} className="flex flex-col gap-3 sm:flex-row">
@@ -181,6 +195,7 @@ export function NewsletterBlock({ props }: { props: Record<string, unknown> }) {
               <label htmlFor="nl-email" className="sr-only">Email address</label>
               <input id="nl-email" name="email" type="email" required placeholder="Email address" autoComplete="email" className={FIELD} />
             </div>
+            <input name="website" tabIndex={-1} autoComplete="off" aria-hidden className="absolute left-[-9999px] h-0 w-0 opacity-0" />
             <button
               type="submit"
               disabled={state === "sending"}

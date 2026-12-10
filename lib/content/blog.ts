@@ -54,13 +54,24 @@ export async function getBlogPostById(id: string) {
   return data;
 }
 
+/**
+ * PostgREST `or` filter for posts the public can see right now:
+ *  - published with no date, or with a date that has passed;
+ *  - scheduled whose date has passed (live on time even if the publish-due job
+ *    hasn't flipped it to "published" yet; that job just records when).
+ * A scheduled post with no date never goes live.
+ */
+export function livePostFilter(now: Date = new Date()): string {
+  const iso = now.toISOString();
+  return `and(status.eq.published,publish_at.is.null),and(status.in.(published,scheduled),publish_at.lte.${iso})`;
+}
+
 export async function getPublishedPosts() {
   const supabase = createSupabaseAdminClient();
   const { data, error } = await supabase
     .from("blog_posts")
     .select("*, category:blog_post_categories(name,slug), tags:blog_post_tag_links(blog_post_tags(id,name,slug))")
-    .eq("status", "published")
-    .or(`publish_at.is.null,publish_at.lte.${new Date().toISOString()}`)
+    .or(livePostFilter())
     .order("publish_at", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(50);
@@ -74,8 +85,7 @@ export async function getPublishedPostBySlug(slug: string) {
     .from("blog_posts")
     .select("*, category:blog_post_categories(name,slug), tags:blog_post_tag_links(blog_post_tags(id,name,slug)), media:blog_post_media(*)")
     .eq("slug", slug)
-    .eq("status", "published")
-    .or(`publish_at.is.null,publish_at.lte.${new Date().toISOString()}`)
+    .or(livePostFilter())
     .maybeSingle();
   if (error) throw error;
   return data;
@@ -87,6 +97,13 @@ export async function saveBlogPost(input: BlogPostInput) {
   const categoryId = await ensureCategory(input.category);
   const now = new Date().toISOString();
   const status = input.status || "draft";
+
+  // Editing a post that's already live keeps its original go-live time.
+  let deployedAt: string | null = status === "published" ? now : null;
+  if (input.id && status === "published") {
+    const { data: existing } = await supabase.from("blog_posts").select("status, deployed_at").eq("id", input.id).maybeSingle();
+    if (existing?.status === "published" && existing.deployed_at) deployedAt = existing.deployed_at;
+  }
 
   const payload = {
     title: input.title.trim(),
@@ -101,7 +118,7 @@ export async function saveBlogPost(input: BlogPostInput) {
     video_url: input.videoUrl?.trim() || null,
     status,
     publish_at: input.publishAt || null,
-    deployed_at: status === "published" ? now : null,
+    deployed_at: deployedAt,
     hidden_at: status === "hidden" ? now : null,
     archived_at: status === "archived" ? now : null,
     updated_by: input.actorUserId ?? null,

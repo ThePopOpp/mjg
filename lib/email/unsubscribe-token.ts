@@ -8,7 +8,8 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 // unsubscribing is always a POST (never a GET a mail scanner could trigger),
 // and the List-Unsubscribe-Post header lets inboxes do it in one click.
 
-export type UnsubscribeScope = "annual_retreat";
+export type UnsubscribeScope = "annual_retreat" | "newsletter";
+const SCOPES: readonly string[] = ["annual_retreat", "newsletter"];
 
 function secret(): string {
   const own = process.env.EMAIL_UNSUBSCRIBE_SECRET?.trim();
@@ -42,8 +43,8 @@ export function verifyUnsubscribe(token: string | null | undefined): { email: st
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { e?: unknown; s?: unknown };
-    if (typeof data.e !== "string" || data.s !== "annual_retreat") return null;
-    return { email: data.e, scope: data.s };
+    if (typeof data.e !== "string" || typeof data.s !== "string" || !SCOPES.includes(data.s)) return null;
+    return { email: data.e, scope: data.s as UnsubscribeScope };
   } catch {
     return null;
   }

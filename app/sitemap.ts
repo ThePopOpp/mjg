@@ -28,6 +28,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     pages.push({ url: `${site}/annual-retreat`, changeFrequency: "monthly", priority: 0.7 });
   }
 
+  // Newsletter signup (double opt-in). Never the /newsletter/confirm page.
+  pages.push({ url: `${site}/newsletter`, changeFrequency: "monthly", priority: 0.5 });
+
   const posts = await getPublishedPosts().catch(() => []);
   const articles: MetadataRoute.Sitemap = posts
     .filter((post: { slug?: string | null }) => post.slug)

@@ -42,6 +42,13 @@ function statusColor(s: string) {
   return { active: "default", inactive: "secondary", converted: "outline", archived: "outline" }[s] ?? "outline";
 }
 
+type ImportReport = {
+  summary: { create: number; update: number; skipped: number };
+  explanation: string[];
+  skippedRows: Array<{ line: number; email: string | null; reason?: string }>;
+  ignoredColumns?: string[];
+};
+
 export function ContactsManager({ initialType = "contact" }: { initialType?: "contact" | "lead" }) {
   const actionToken = useDashboardActionToken();
   const [tab, setTab] = useState<"contact" | "lead">(initialType);
@@ -64,6 +71,9 @@ export function ContactsManager({ initialType = "contact" }: { initialType?: "co
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<string | null>(null);
+  const [importTag, setImportTag] = useState("");
+  const [importLabel, setImportLabel] = useState("");
+  const [importPreview, setImportPreview] = useState<ImportReport | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Detail / quick-actions sheet
@@ -162,7 +172,8 @@ export function ContactsManager({ initialType = "contact" }: { initialType?: "co
   }
 
   // ── Import ────────────────────────────────────────────
-  async function handleImport() {
+  // Always a dry run first: the preview shows exactly what saving will do.
+  async function handleImport(dryRun: boolean) {
     if (!importFile) return;
     setImporting(true);
     setImportResult(null);
@@ -170,6 +181,9 @@ export function ContactsManager({ initialType = "contact" }: { initialType?: "co
       const fd = new FormData();
       fd.set("file", importFile);
       fd.set("type", tab);
+      fd.set("sourceTag", importTag);
+      fd.set("sourceLabel", importLabel);
+      fd.set("dryRun", dryRun ? "true" : "false");
       fd.set("actionToken", actionToken);
       const res = await fetch("/api/admin/contacts/import", {
         method: "POST",
@@ -178,9 +192,18 @@ export function ContactsManager({ initialType = "contact" }: { initialType?: "co
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Import failed.");
-      setImportResult(`Imported ${data.imported} ${tab}s. Mapped columns: ${(data.mappedColumns ?? []).join(", ")}.`);
-      setImportFile(null);
-      await fetchContacts();
+      if (dryRun) {
+        setImportPreview(data);
+      } else {
+        const saved = data.saved ?? {};
+        setImportPreview(null);
+        setImportResult(
+          `Saved: ${saved.created ?? 0} new, ${saved.updated ?? 0} updated${saved.suppressed ? `, ${saved.suppressed} opt-outs suppressed` : ""}.` +
+            (saved.errors?.length ? ` ${saved.errors.length} rows failed: ${saved.errors.slice(0, 3).map((e: { line: number; error: string }) => `line ${e.line}: ${e.error}`).join("; ")}` : ""),
+        );
+        setImportFile(null);
+        await fetchContacts();
+      }
     } catch (err) {
       setImportResult(`Error: ${err instanceof Error ? err.message : "Import failed."}`);
     } finally {
@@ -432,7 +455,7 @@ export function ContactsManager({ initialType = "contact" }: { initialType?: "co
       {/* ─────────────────────────────────────────────────────
           Import Modal
       ───────────────────────────────────────────────────── */}
-      <Dialog open={showImport} onOpenChange={(o: boolean) => { setShowImport(o); if (!o) { setImportFile(null); setImportResult(null); } }}>
+      <Dialog open={showImport} onOpenChange={(o: boolean) => { setShowImport(o); if (!o) { setImportFile(null); setImportResult(null); setImportPreview(null); } }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Import {tab === "contact" ? "Contacts" : "Leads"} from CSV</DialogTitle>
@@ -444,36 +467,66 @@ export function ContactsManager({ initialType = "contact" }: { initialType?: "co
                 type="file"
                 accept=".csv,text/csv"
                 className="hidden"
-                onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
+                onChange={(e) => { setImportFile(e.target.files?.[0] ?? null); setImportPreview(null); }}
               />
               {importFile ? (
                 <div className="space-y-2">
                   <p className="text-sm font-medium">{importFile.name}</p>
                   <p className="text-xs text-muted-foreground">{(importFile.size / 1024).toFixed(1)} KB</p>
-                  <Button variant="ghost" size="sm" onClick={() => setImportFile(null)}>Change file</Button>
+                  <Button variant="ghost" size="sm" onClick={() => { setImportFile(null); setImportPreview(null); }}>Change file</Button>
                 </div>
               ) : (
                 <div className="space-y-3">
                   <Import className="mx-auto h-8 w-8 text-muted-foreground" />
                   <p className="text-sm text-muted-foreground">Upload a CSV with any of these headers:</p>
                   <p className="text-xs text-muted-foreground">
-                    First Name, Last Name, Email, Phone, Company, Church, Source, List, Tags, Status, Website, Address Line 1, Address Line 2, City, State, Zip Code, Notes, Profile Photo
+                    Email (required), Name or First/Last Name, Phone, Company, Church, City, State, Source, Tags, Notes, and a subscription column if you have one (Subscribed, Newsletter, Unsubscribed, Opted Out)
                   </p>
+                  <p className="text-xs text-muted-foreground">Matches existing contacts by email, never overwrites details, and never re-subscribes anyone who opted out.</p>
                   <Button variant="outline" onClick={() => fileInputRef.current?.click()}>Choose CSV file</Button>
                 </div>
               )}
             </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-sm">
+                <span className="font-medium">Source tag</span>
+                <Input value={importTag} onChange={(e) => { setImportTag(e.target.value); setImportPreview(null); }} placeholder="tifp" />
+                <span className="block text-xs text-muted-foreground">Added to every contact, so you can find this group later.</span>
+              </label>
+              <label className="space-y-1 text-sm">
+                <span className="font-medium">Source name</span>
+                <Input value={importLabel} onChange={(e) => setImportLabel(e.target.value)} placeholder="Truth In Financial Planning" />
+              </label>
+            </div>
+            {importPreview && (
+              <div className="space-y-2 rounded-md border border-[#b88a4a]/40 bg-[#b88a4a]/[0.06] p-3 text-sm">
+                <p className="font-medium">Preview. Nothing is saved yet.</p>
+                {importPreview.explanation.map((line) => <p key={line} className="text-muted-foreground">{line}</p>)}
+                {importPreview.skippedRows.length > 0 && (
+                  <p className="text-xs text-muted-foreground">Skipped: {importPreview.skippedRows.slice(0, 5).map((r) => `line ${r.line} (${r.reason})`).join("; ")}{importPreview.skippedRows.length > 5 ? "…" : ""}</p>
+                )}
+                {importPreview.ignoredColumns && importPreview.ignoredColumns.length > 0 && (
+                  <p className="text-xs text-muted-foreground">Kept as extra data: {importPreview.ignoredColumns.join(", ")}</p>
+                )}
+              </div>
+            )}
             {importResult && (
-              <div className={`rounded-md p-3 text-sm ${importResult.startsWith("Error") ? "bg-destructive/10 text-destructive" : "bg-green-50 text-green-700"}`}>
+              <div className={`rounded-md p-3 text-sm ${importResult.startsWith("Error") ? "bg-destructive/10 text-destructive" : "border border-[#b88a4a]/40 bg-[#b88a4a]/10 text-foreground"}`}>
                 {importResult}
               </div>
             )}
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setShowImport(false)}>Cancel</Button>
-            <Button onClick={handleImport} disabled={!importFile || importing}>
-              {importing ? "Importing…" : "Import"}
-            </Button>
+            {importPreview ? (
+              <Button onClick={() => handleImport(false)} disabled={importing || importPreview.summary.create + importPreview.summary.update === 0}>
+                {importing ? "Importing…" : `Import ${importPreview.summary.create + importPreview.summary.update} ${tab}s`}
+              </Button>
+            ) : (
+              <Button onClick={() => handleImport(true)} disabled={!importFile || !importTag.trim() || importing}>
+                {importing ? "Checking…" : "Preview import"}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

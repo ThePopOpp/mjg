@@ -13,7 +13,10 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const SERIES: Record<string, string> = { annual_retreat: "Annual Retreat Guide follow-up emails and occasional Stewardship Blueprint reflections" };
+const SERIES: Record<string, string> = {
+  annual_retreat: "Annual Retreat Guide follow-up emails and occasional Stewardship Blueprint reflections",
+  newsletter: "the Stewardship Blueprint newsletter and other marketing emails",
+};
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ t?: string }> }) {
   const { t } = await searchParams;
@@ -28,7 +31,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
           </p>
           <UnsubscribeConfirm token={t!} />
           <p className="mt-6 text-sm text-muted-foreground">
-            Your free guide stays yours: the download link keeps working. To change other email preferences, visit{" "}
+            {parsed.scope === "annual_retreat" ? "Your free guide stays yours: the download link keeps working. " : ""}To change other email preferences, visit{" "}
             <Link href="/email/opt-out" className="underline underline-offset-2">
               Email Preferences
             </Link>

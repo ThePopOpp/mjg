@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { unsubscribeFromRetreat } from "@/lib/annual-retreat/server";
+import { recordMarketingOptOut } from "@/lib/email/suppression";
 
 export async function POST(request: Request) {
   try {
@@ -70,6 +71,8 @@ export async function POST(request: Request) {
 
     // Contacts and leads (incl. prospecting leads emailed through lead_outreach_email).
     await supabase.from("contacts").update({ email_opt_in: false }).ilike("email", email).eq("email_opt_in", true);
+    // The suppression list every newsletter/campaign send checks, and the newsletter status.
+    await recordMarketingOptOut(email, { source: "email_preferences", ip, userAgent: ua });
 
     // The Facilitator Welcome Series also keeps its own record, so an opt-out sticks
     // for someone who isn't a contact or account (e.g. a ForgedLife group leader).

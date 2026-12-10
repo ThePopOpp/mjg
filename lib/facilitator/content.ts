@@ -1,3 +1,4 @@
+import { livePostFilter } from "@/lib/content/blog";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { listChallengeVideos } from "@/lib/six-week-challenge/repository";
 import { getOrderedAudioForTarget, LISTEN_TARGET } from "@/lib/content/media";
@@ -66,8 +67,7 @@ export async function getPublishedNews(limit = 30): Promise<NewsPost[]> {
   const { data, error } = await supabase
     .from("blog_posts")
     .select("id,title,slug,excerpt,featured_image_url,publish_at,created_at, category:blog_post_categories(name)")
-    .eq("status", "published")
-    .or(`publish_at.is.null,publish_at.lte.${nowIso}`)
+    .or(livePostFilter(new Date(nowIso)))
     .order("publish_at", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(limit);

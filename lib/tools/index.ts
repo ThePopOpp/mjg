@@ -1,8 +1,10 @@
 import { AGENT_LAYER_TOOLS } from "./agents";
 import { ASSESSMENT_TOOLS } from "./assessments";
+import { BLOG_TOOLS } from "./blog";
 import { CALL_TOOLS } from "./calls";
 import { CHURCH_TOOLS } from "./churches";
 import { COMMERCE_TOOLS } from "./commerce";
+import { CONTACT_IMPORT_TOOLS } from "./contacts-import";
 import { CONTENT_TOOLS } from "./content";
 import { CORE_TOOLS } from "./core";
 import { CRM_PLUS_TOOLS } from "./crm-plus";
@@ -15,6 +17,7 @@ import { EMAIL_TOOLS } from "./email";
 import { GROUP_TOOLS } from "./groups";
 import { GROUP_PLUS_TOOLS } from "./groups-plus";
 import { LEGAL_TOOLS } from "./legal";
+import { MEDIA_TOOLS } from "./media";
 import { OPS_TOOLS } from "./ops";
 import { OPS_PLUS_TOOLS } from "./ops-plus";
 import { PEOPLE_PLUS_TOOLS } from "./people-plus";
@@ -36,6 +39,10 @@ export const TOOLS: ToolDef[] = [
   // P1 · website & content
   ...CONTENT_TOOLS,
   ...WEBSITE_PLUS_TOOLS,
+  // Articles: preview, approved publish/schedule, live edits, on-time checks
+  ...BLOG_TOOLS,
+  // Image upload into the media library (base64 or https link)
+  ...MEDIA_TOOLS,
   ...LEGAL_TOOLS,
   ...DEV_TOOLS,
   // P2 · email, SMS & calls
@@ -52,6 +59,8 @@ export const TOOLS: ToolDef[] = [
   ...PEOPLE_PLUS_TOOLS,
   ...GROUP_PLUS_TOOLS,
   ...CRM_PLUS_TOOLS,
+  // Safe bulk contact import (dry-run preview → approval)
+  ...CONTACT_IMPORT_TOOLS,
   // Lead pipeline + prospecting research (Paperclip lead agents)
   ...LEAD_TOOLS,
   ...PROSPECT_TOOLS,

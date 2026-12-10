@@ -64,18 +64,49 @@ function titleOf(name: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/**
+ * Article tools that are "write" (no approval) through the connector. They may
+ * only make and edit drafts: going public, scheduling and editing a live article
+ * go through the high-risk blog_publish / blog_update_live (lib/tools/blog.ts).
+ */
+const DRAFT_ONLY_BLOG = new Set(["create_blog_post", "update_blog_post"]);
+const PUBLIC_STATUSES = new Set(["published", "scheduled"]);
+const DRAFT_ONLY_NOTE =
+  " Through this connector it saves drafts only (status draft or hidden). To publish or schedule, call blog_publish; to edit a published or scheduled article, call blog_update_live. Both need approval. blog_preview_link shows the full article first.";
+
+async function guardDraftOnly(name: string, args: Record<string, any>) {
+  if (args.status && PUBLIC_STATUSES.has(String(args.status))) {
+    throw new Error(`Publishing needs approval: save it as a draft, then call blog_publish${args.status === "scheduled" ? " with publishAt" : ""}.`);
+  }
+  if (name === "create_blog_post" && args.publishAt) {
+    throw new Error("Set the date when publishing: create the draft without publishAt, then call blog_publish with publishAt.");
+  }
+  if (name === "update_blog_post") {
+    if (args.publishAt) throw new Error("To schedule or change the date, call blog_publish with publishAt (needs approval).");
+    const { getBlogPostById } = await import("@/lib/content/blog");
+    const post: any = await getBlogPostById(String(args.id));
+    if (post && PUBLIC_STATUSES.has(post.status)) {
+      throw new Error(`This article is ${post.status}, so readers would see the change. Use blog_update_live (needs approval).`);
+    }
+  }
+}
+
 export function adaptShepherdTool(tool: AgentTool): ToolDef {
+  const draftOnly = DRAFT_ONLY_BLOG.has(tool.name);
   return {
     name: tool.name,
     title: titleOf(tool.name),
-    description: tool.description,
+    description: draftOnly ? tool.description.replace(/ ?Posts default to 'draft'.*$/, "") + DRAFT_ONLY_NOTE : tool.description,
     domain: domainOf(tool.name),
     inputSchema: tool.parameters,
     risk: riskOf(tool),
     minRole: "super_admin",
     summarize: tool.summarize,
     record: RECORDS[tool.name],
-    run: (args, ctx) => tool.execute(args, { actorId: ctx.actorId, actorEmail: ctx.actorEmail }),
+    run: async (args, ctx) => {
+      if (draftOnly) await guardDraftOnly(tool.name, args ?? {});
+      return tool.execute(args, { actorId: ctx.actorId, actorEmail: ctx.actorEmail });
+    },
   };
 }
 

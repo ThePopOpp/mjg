@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyUnsubscribe } from "@/lib/email/unsubscribe-token";
 import { unsubscribeFromRetreat } from "@/lib/annual-retreat/server";
+import { recordMarketingOptOut } from "@/lib/email/suppression";
 
 // Signed unsubscribe for marketing series (lib/email/unsubscribe-token.ts).
 //
@@ -24,7 +25,10 @@ export async function POST(request: Request) {
   const ip = (request.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || null;
   const via = url.searchParams.has("t") ? "one_click" : "confirmation_page";
   try {
-    if (parsed.scope === "annual_retreat") await unsubscribeFromRetreat(parsed.email, { ip, userAgent: request.headers.get("user-agent"), via });
+    const userAgent = request.headers.get("user-agent");
+    if (parsed.scope === "annual_retreat") await unsubscribeFromRetreat(parsed.email, { ip, userAgent, via });
+    // Every marketing unsubscribe also goes on the suppression list.
+    await recordMarketingOptOut(parsed.email, { source: `${parsed.scope}:${via}`, ip, userAgent });
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("[unsubscribe] failed", error instanceof Error ? error.message : error);
