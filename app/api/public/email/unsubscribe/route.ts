@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifyUnsubscribe } from "@/lib/email/unsubscribe-token";
 import { unsubscribeFromRetreat } from "@/lib/annual-retreat/server";
 import { recordMarketingOptOut } from "@/lib/email/suppression";
+import { markCampaignUnsubscribe } from "@/lib/email/campaigns/server";
 
 // Signed unsubscribe for marketing series (lib/email/unsubscribe-token.ts).
 //
@@ -29,6 +30,7 @@ export async function POST(request: Request) {
     if (parsed.scope === "annual_retreat") await unsubscribeFromRetreat(parsed.email, { ip, userAgent, via });
     // Every marketing unsubscribe also goes on the suppression list.
     await recordMarketingOptOut(parsed.email, { source: `${parsed.scope}:${via}`, ip, userAgent });
+    if (parsed.campaignId) await markCampaignUnsubscribe(parsed.campaignId, parsed.email);
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("[unsubscribe] failed", error instanceof Error ? error.message : error);

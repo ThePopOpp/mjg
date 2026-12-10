@@ -23,13 +23,14 @@ function secret(): string {
 
 const b64 = (v: string | Buffer) => Buffer.from(v).toString("base64url");
 
-export function signUnsubscribe(email: string, scope: UnsubscribeScope): string {
-  const payload = b64(JSON.stringify({ e: email.trim().toLowerCase(), s: scope }));
+/** campaignId (optional) credits the unsubscribe to the campaign it came from. */
+export function signUnsubscribe(email: string, scope: UnsubscribeScope, campaignId?: string | null): string {
+  const payload = b64(JSON.stringify({ e: email.trim().toLowerCase(), s: scope, ...(campaignId ? { c: campaignId } : {}) }));
   const sig = createHmac("sha256", secret()).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 }
 
-export function verifyUnsubscribe(token: string | null | undefined): { email: string; scope: UnsubscribeScope } | null {
+export function verifyUnsubscribe(token: string | null | undefined): { email: string; scope: UnsubscribeScope; campaignId: string | null } | null {
   if (!token || token.length > 600) return null;
   const [payload, sig] = token.split(".");
   if (!payload || !sig) return null;
@@ -42,9 +43,10 @@ export function verifyUnsubscribe(token: string | null | undefined): { email: st
   }
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   try {
-    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { e?: unknown; s?: unknown };
+    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { e?: unknown; s?: unknown; c?: unknown };
     if (typeof data.e !== "string" || typeof data.s !== "string" || !SCOPES.includes(data.s)) return null;
-    return { email: data.e, scope: data.s as UnsubscribeScope };
+    const campaignId = typeof data.c === "string" && /^[0-9a-f-]{36}$/i.test(data.c) ? data.c : null;
+    return { email: data.e, scope: data.s as UnsubscribeScope, campaignId };
   } catch {
     return null;
   }

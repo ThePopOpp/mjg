@@ -38,6 +38,7 @@ export const RECORD_ENTITIES: Record<string, RecordEntity> = {
   booking: { table: "bookings", label: (r) => `${r.invitee_name} · ${r.start_at}` },
   profile: { table: "profiles", label: (r) => r.full_name || r.email },
   church: { table: "churches", label: (r) => r.name },
+  email_campaign: { table: "email_campaigns", label: (r) => r.name || r.subject || r.id },
   journey_event: { table: "email_journey_events", label: (r) => `${r.event_key ?? "journey email"} · ${r.scheduled_at}` },
 };
 
