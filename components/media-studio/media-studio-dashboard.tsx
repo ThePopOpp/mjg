@@ -20,6 +20,7 @@ import { ListenOrderPanel } from "@/components/media-studio/listen-order-panel";
 import { ChallengeVideoLibrary } from "@/components/media-studio/challenge-video-library";
 import { ChallengeVideoStudio } from "@/components/media-studio/challenge-video-studio";
 import { BookStudio } from "@/components/media-studio/book-studio";
+import { ImageGenerator } from "@/components/media-studio/image-generator";
 import type { AdminChallengeVideo } from "@/lib/six-week-challenge/repository";
 import type { Book, BookableAsset } from "@/lib/books/repository";
 import { cn } from "@/lib/utils";

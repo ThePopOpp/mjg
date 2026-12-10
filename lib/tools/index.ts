@@ -2,6 +2,7 @@ import { AGENT_LAYER_TOOLS } from "./agents";
 import { ASSESSMENT_TOOLS } from "./assessments";
 import { BLOG_TOOLS } from "./blog";
 import { CAMPAIGN_TOOLS } from "./campaigns";
+import { IMAGE_TOOLS } from "./images";
 import { CALL_TOOLS } from "./calls";
 import { CHURCH_TOOLS } from "./churches";
 import { COMMERCE_TOOLS } from "./commerce";
@@ -63,6 +64,7 @@ export const TOOLS: ToolDef[] = [
   // Safe bulk contact import (dry-run preview → approval)
   ...CONTACT_IMPORT_TOOLS,
   ...CAMPAIGN_TOOLS,
+  ...IMAGE_TOOLS,
   // Lead pipeline + prospecting research (Paperclip lead agents)
   ...LEAD_TOOLS,
   ...PROSPECT_TOOLS,

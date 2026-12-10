@@ -1,7 +1,6 @@
-import { randomBytes, randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { saveImageToLibrary } from "@/lib/media/save-image";
 import { isPrivateAddress } from "./prospect";
 import type { ToolDef } from "./types";
 
@@ -13,7 +12,6 @@ import type { ToolDef } from "./types";
 // Images only (PNG, JPEG, WebP, GIF), checked by their actual bytes rather than
 // the name. SVG is refused: it can carry scripts, and the bucket is public.
 
-const BUCKET = "media-assets";
 const MAX_BYTES = 15 * 1024 * 1024;
 
 const SNIFF: Array<{ mime: string; ext: string; test: (b: Buffer) => boolean }> = [
@@ -83,9 +81,6 @@ async function downloadImage(raw: string): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-function slugify(value: string) {
-  return value.toLowerCase().trim().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 60) || "image";
-}
 
 const upload: ToolDef = {
   name: "media_upload_image",
@@ -125,49 +120,17 @@ const upload: ToolDef = {
     const kind = sniffImage(bytes);
     if (!kind) throw new Error("That isn't a PNG, JPEG, WebP or GIF image. (SVG isn't accepted.)");
 
-    const db = createSupabaseAdminClient();
-    const purpose = args.purpose ?? "other";
-    const path = `images/${new Date().toISOString().slice(0, 10)}/${randomUUID()}${kind.ext}`;
-    const { error: upErr } = await db.storage.from(BUCKET).upload(path, bytes, { contentType: kind.mime, upsert: false });
-    if (upErr) throw new Error(`Upload failed: ${upErr.message}`);
-    const { data: pub } = db.storage.from(BUCKET).getPublicUrl(path);
-
-    // Library row, so it shows in Media Studio. Draft + private: it's an asset for
-    // articles and emails, not an item on the member portal.
-    const { data: row, error } = await db
-      .from("media_assets")
-      .insert({
-        title,
-        slug: `${slugify(title)}-${randomBytes(3).toString("hex")}`,
-        asset_type: "photo",
-        source_type: "upload",
-        file_url: pub.publicUrl,
-        storage_bucket: BUCKET,
-        storage_path: path,
-        mime_type: kind.mime,
-        file_size: bytes.length,
-        description: altText,
-        status: "draft",
-        visibility: "private",
-        metadata: {
-          alt_text: altText,
-          purpose,
-          resource_type: "image",
-          original_filename: args.filename ?? null,
-          source_url: args.imageUrl ?? null,
-          uploaded_via: ctx.via,
-          client: ctx.clientLabel ?? null,
-        },
-        created_by: ctx.actorId,
-        updated_by: ctx.actorId,
-      })
-      .select("id")
-      .single();
-    if (error) {
-      await db.storage.from(BUCKET).remove([path]).catch(() => undefined);
-      throw new Error(`Saving to the library failed: ${error.message}`);
-    }
-    return { mediaId: row.id, url: pub.publicUrl, mimeType: kind.mime, bytes: bytes.length, altText };
+    const saved = await saveImageToLibrary({
+      bytes, mime: kind.mime, ext: kind.ext, title, altText, actorId: ctx.actorId,
+      metadata: {
+        purpose: args.purpose ?? "other",
+        original_filename: args.filename ?? null,
+        source_url: args.imageUrl ?? null,
+        uploaded_via: ctx.via,
+        client: ctx.clientLabel ?? null,
+      },
+    });
+    return { mediaId: saved.mediaId, url: saved.url, mimeType: kind.mime, bytes: bytes.length, altText };
   },
 };
 
