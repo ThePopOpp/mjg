@@ -18,7 +18,7 @@ The Stewardship Blueprint
 ================================
 
 Title: Video 2 - Wake Up (Week 1)
-Vimeo Link: https://vimeo.com/1239685393
+Vimeo Link: https://vimeo.com/1253320297
 
 Description: 
 Drift is subtle, and busyness can disguise it. This week, Michael helps you see the structure your life already has and the scoreboard you’ve been playing on. Take the Created for More Check-In, name where you’re drifting, and choose one man to walk with you through the next six weeks.
@@ -37,7 +37,7 @@ The Stewardship Blueprint
 ================================
 
 Title: Video 3 - See the Blueprint (Week 2)
-Vimeo Link: https://vimeo.com/1239689416
+Vimeo Link: https://vimeo.com/1253322223
 
 Description: 
 Identity before strategy. This week goes down to your bedrock (faith and identity) and the foundation built on it: your mission, values, life verse, and daily purpose. Bring a rough first draft to your group. A messy, true mission beats a polished one you never live by.
