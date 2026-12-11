@@ -64,8 +64,35 @@ export function renderPost(post: any, opts: { preview?: { expiresAt: string; sta
   ${renderSiteFooter(siteUrl)}
   ${renderNavScript()}
   ${renderInstallScript()}
+  ${opts.preview ? "" : renderArticleAnalytics()}
 </body>
 </html>`;
+}
+
+/**
+ * Articles are plain HTML (no React), so the site-wide tracker in
+ * components/analytics/site-analytics.tsx never runs here. This is the same pageview
+ * beacon in vanilla JS, sharing its storage keys so a visit that moves between articles
+ * and the rest of the site stays one session. Same opt-outs: Global Privacy Control,
+ * Do Not Track and staff browsers. Never on draft previews.
+ */
+export function renderArticleAnalytics() {
+  return `<script>(function(){try{
+var n=navigator;if(n.globalPrivacyControl||n.doNotTrack==="1")return;
+try{if(localStorage.getItem("mjg_an_exclude")==="1")return}catch(e){}
+function rd(s,k){try{var v=s.getItem(k);return v?JSON.parse(v):null}catch(e){return null}}
+function wr(s,k,v){try{s.setItem(k,JSON.stringify(v))}catch(e){}}
+var S="mjg_an_session",F="mjg_an_first",ss=window.sessionStorage,ls=window.localStorage;
+var sess=rd(ss,S),entry=!sess;
+if(!sess){var b=new Uint8Array(12);crypto.getRandomValues(b);var id=Array.prototype.map.call(b,function(x){return("0"+x.toString(16)).slice(-2)}).join("");
+var q=new URLSearchParams(location.search),t={path:location.pathname,referrer:document.referrer||null,at:new Date().toISOString()};
+["utm_source","utm_medium","utm_campaign","utm_content","utm_term"].forEach(function(k){var v=q.get(k);if(v)t[k]=v.slice(0,160)});
+if(!t.utm_source&&q.get("ref"))t.utm_source=q.get("ref").slice(0,120);
+sess={sid:id,touch:t};wr(ss,S,sess)}
+if(!rd(ls,F))wr(ls,F,sess.touch);
+var body=JSON.stringify({event:"pageview",path:location.pathname,sid:sess.sid,entry:entry,touch:sess.touch});
+if(!(n.sendBeacon&&n.sendBeacon("/api/analytics/collect",body)))fetch("/api/analytics/collect",{method:"POST",body:body,keepalive:true}).catch(function(){});
+}catch(e){}})();</script>`;
 }
 
 export function escapeHtml(value: string) {

@@ -22,7 +22,7 @@
     "test:leadership": "node --experimental-strip-types --no-warnings --test lib/leadership-check-in/leadership-check-in.test.mjs",
     "test:facilitator-welcome": "node --experimental-strip-types --no-warnings --import ./scripts/test-loader.mjs --test lib/facilitator-welcome/series.test.mjs",
     "test:groups": "node --experimental-strip-types --no-warnings --import ./scripts/test-loader.mjs --test lib/facilitator-groups/groups.test.mjs",
-    "test:publishing": "node --experimental-strip-types --no-warnings --conditions=react-server --import ./scripts/test-loader.mjs --test lib/tools/publishing.test.mjs lib/contacts/import.test.mjs lib/email/campaigns/campaigns.test.mjs lib/images/images.test.mjs",
+    "test:publishing": "node --experimental-strip-types --no-warnings --conditions=react-server --import ./scripts/test-loader.mjs --test lib/tools/publishing.test.mjs lib/contacts/import.test.mjs lib/email/campaigns/campaigns.test.mjs lib/images/images.test.mjs lib/analytics/marketing.test.mjs",
     "test:steward-analytics": "node --experimental-strip-types --no-warnings --import ./scripts/test-loader.mjs --test lib/steward/analytics.test.mjs",
     "test:steward": "node --experimental-strip-types lib/steward/lifecycle.test.mjs && node --experimental-strip-types lib/steward/state.test.mjs && node --experimental-strip-types --no-warnings --test lib/steward/conversation-export.test.mjs",
     "steward:quality": "node --experimental-strip-types --no-warnings --import ./scripts/test-loader.mjs --env-file=.env.local scripts/steward-quality-harness.mjs",

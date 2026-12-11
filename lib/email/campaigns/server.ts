@@ -97,7 +97,7 @@ export async function listCampaigns(limit = 50) {
   return (data ?? []).map((c) => ({ ...c, audience: normalizeAudience(c.audience), audienceSummary: describeAudience(normalizeAudience(c.audience)), stats: stats.get(c.id) ?? null }));
 }
 
-async function statsFor(ids: string[]) {
+export async function statsFor(ids: string[]) {
   const out = new Map<string, ReturnType<typeof campaignStats>>();
   if (!ids.length) return out;
   const rows: any[] = [];

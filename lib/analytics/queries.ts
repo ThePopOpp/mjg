@@ -17,7 +17,17 @@ export function windowFor(range: RangeKey): Window {
   return { since: since.toISOString(), until: until.toISOString(), prevSince: prevSince.toISOString(), days };
 }
 
-export type Totals = { pageviews: number; visitors: number; sessions: number; bouncedSessions: number };
+/** A custom window (e.g. from a since/until a tool was given); the comparison window is the same length just before it. */
+export function windowBetween(since: string, until?: string): Window {
+  const s = Date.parse(since);
+  const u = until ? Date.parse(until) : Date.now();
+  if (Number.isNaN(s) || Number.isNaN(u)) throw new Error("since/until must be ISO dates.");
+  if (u <= s) throw new Error("until must be after since.");
+  const span = u - s;
+  return { since: new Date(s).toISOString(), until: new Date(u).toISOString(), prevSince: new Date(s - span).toISOString(), days: Math.max(1, Math.round(span / 86_400_000)) };
+}
+
+export type Totals ={ pageviews: number; visitors: number; sessions: number; bouncedSessions: number };
 export type Breakdown = { key: string; pageviews: number; visitors: number; sessions: number };
 export type FunnelRow = { channel: string; signups: number; checkins: number; groupRequests: number; purchases: number; waitlist: number };
 export type BotRow = { bot: string; botKind: string; hits: number; pages: number; lastSeen: string };

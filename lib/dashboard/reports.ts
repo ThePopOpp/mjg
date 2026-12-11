@@ -3,6 +3,8 @@ import { getCheckInSubmissionStats, listCheckInSubmissions } from "@/lib/check-i
 import { getEnergyAuditStats } from "@/lib/energy-audit/submissions";
 import { getBookWaitlistStats } from "@/lib/book-waitlist/repository";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { getArticleReport, getCampaignReport, getInquiryReport, getSubscriberReport } from "@/lib/analytics/marketing";
+import { windowBetween, windowFor } from "@/lib/analytics/queries";
 
 // The Reports page's tables, shared by the dashboard (app/dashboard/reports) and
 // the connector's reports_run.
@@ -37,7 +39,9 @@ export function getWaveRows(participants: any[], checkIns: any[], surveys: any[]
   });
 }
 
-export const REPORTS = ["funnel", "waves", "lowest_layers", "permissions", "tags", "energy_audit", "book_waitlist"] as const;
+export const REPORTS = ["funnel", "waves", "lowest_layers", "permissions", "tags", "energy_audit", "book_waitlist", "articles", "subscribers", "campaigns", "inquiries"] as const;
+/** Marketing reports compare the range with the same length just before it; without a range they cover the last 30 days. */
+const MARKETING_REPORTS = new Set<ReportName>(["articles", "subscribers", "campaigns", "inquiries"]);
 export type ReportName = (typeof REPORTS)[number];
 export type ReportRange = { since?: string; until?: string };
 
@@ -51,6 +55,14 @@ const inRange = (range: ReportRange) => (row: { created_at?: string | null }) =>
 /** One Reports-page table, optionally limited to rows created in a date range. */
 export async function runReport(report: ReportName, range: ReportRange = {}) {
   const ranged = Boolean(range.since || range.until);
+  if (MARKETING_REPORTS.has(report)) {
+    const w = range.since ? windowBetween(range.since, range.until) : range.until ? windowBetween(new Date(Date.parse(range.until) - 30 * 86_400_000).toISOString(), range.until) : windowFor("30d");
+    const window = { since: w.since, until: w.until, comparedWith: { since: w.prevSince, until: w.since } };
+    if (report === "articles") return { window, ...(await getArticleReport(w, 100)) };
+    if (report === "subscribers") return { window, ...(await getSubscriberReport(w)) };
+    if (report === "campaigns") return { window, ...(await getCampaignReport(w)) };
+    return { window, ...(await getInquiryReport(w)) };
+  }
   if (report === "energy_audit") return getEnergyAuditStats(range);
   if (report === "book_waitlist") {
     if (ranged) throw new Error("The book waitlist report covers all time; leave since/until out.");
@@ -95,6 +107,8 @@ export async function runReport(report: ReportName, range: ReportRange = {}) {
       return (data.tags as any[])
         .map((tag) => ({ name: tag.name, category: tag.category, count: tag.participant_tags?.length ?? 0 }))
         .sort((a, b) => b.count - a.count);
+    default:
+      return [];
   }
 }
 

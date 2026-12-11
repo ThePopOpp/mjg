@@ -4,6 +4,8 @@ import { listStewardConfigGroup, setStewardConfig } from "@/lib/steward/config";
 import { getPublishedMedia, getPublishedNews } from "@/lib/facilitator/content";
 import { findOrCreateConversation, getThread, listConversations, sendMessage, type DmImportance } from "@/lib/direct-messages/data";
 import { REPORTS, listInnerCircleResponses, listWaves, runReport, type ReportName } from "@/lib/dashboard/reports";
+import { MARKETING_SECTIONS, getMarketing, type MarketingSection } from "@/lib/analytics/marketing";
+import { RANGES, getOverview, getTraffic, windowBetween, windowFor, type RangeKey } from "@/lib/analytics/queries";
 import { listStripePrices, listStripeProducts } from "@/lib/stripe-admin/products";
 import { getJourneyStep, listJourney, updateJourneyEvent } from "@/lib/email/journey-admin";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -198,7 +200,7 @@ const reportsRun: ToolDef = {
   name: "reports_run",
   title: "Run a report",
   description:
-    "One table from the Reports page: funnel, waves, lowest_layers (Check-In lowest areas), permissions, tags, energy_audit, book_waitlist. since/until limit it to records created in that range (not book_waitlist).",
+    "One report table. Pilot: funnel, waves, lowest_layers (Check-In lowest areas), permissions, tags, energy_audit, book_waitlist — since/until limit it to records created in that range (not book_waitlist). Marketing: articles (readership per article), subscribers (newsletter growth), campaigns (email campaign performance), inquiries (contact/speaking/church inquiries) — these cover since→until (default last 30 days) and compare with the period just before. For a whole weekly review use analytics_summary.",
   domain: "ops",
   inputSchema: {
     type: "object",
@@ -326,11 +328,82 @@ const waves: ToolDef = {
   run: async () => listWaves(),
 };
 
+
+// ── Analytics summary (the weekly-review tool) ─────────────────────────────
+
+const SUMMARY_SECTIONS = ["traffic", "conversions", ...MARKETING_SECTIONS] as const;
+type SummarySection = (typeof SUMMARY_SECTIONS)[number];
+
+const analyticsSummary: ToolDef = {
+  name: "analytics_summary",
+  title: "Analytics summary",
+  description:
+    "Everything for a marketing review in one call, for a period compared with the one before it: website traffic (visitors, visits, channels, sources, UTM campaigns, top and landing pages), conversions (new accounts, Check-Ins, group requests, paid orders, book waitlist, by first channel), article readership, newsletter subscriber growth, email campaign performance (sent, delivered, opens, clicks, bounces, unsubscribes) and inquiries (contact, speaking, church). Counts only — no names or email addresses. Use range (7d/30d/90d/365d) or since/until; sections narrows it.",
+  domain: "ops",
+  inputSchema: {
+    type: "object",
+    properties: {
+      range: { type: "string", enum: Object.keys(RANGES), description: "Default 30d. Ignored when since is given." },
+      since: { type: "string", description: "ISO date or time; start of the period." },
+      until: { type: "string", description: "ISO date or time; end of the period (default now)." },
+      sections: { type: "array", items: { type: "string", enum: [...SUMMARY_SECTIONS] }, description: "Default: all." },
+    },
+  },
+  risk: "read",
+  minRole: "super_admin",
+  run: async (a: { range?: string; since?: string; until?: string; sections?: string[] }) => {
+    const w = a.since ? windowBetween(a.since, a.until) : windowFor(a.range && a.range in RANGES ? (a.range as RangeKey) : "30d");
+    const want = new Set<SummarySection>((a.sections?.length ? a.sections : SUMMARY_SECTIONS).filter((s): s is SummarySection => (SUMMARY_SECTIONS as readonly string[]).includes(s)));
+    const top = <T,>(rows: T[], k = 10) => rows.slice(0, k);
+    const needOverview = want.has("traffic") || want.has("conversions");
+    const [overview, traffic, marketing] = await Promise.all([
+      needOverview ? getOverview(w) : null,
+      want.has("traffic") ? getTraffic(w) : null,
+      getMarketing(w, MARKETING_SECTIONS.filter((s) => want.has(s)) as MarketingSection[]),
+    ]);
+    return {
+      window: { since: w.since, until: w.until, days: w.days, comparedWith: { since: w.prevSince, until: w.since } },
+      note: "Each number is { current, previous } where a comparison exists. Visits are counted without cookies; staff browsers aren't counted.",
+      traffic:
+        overview && traffic
+          ? {
+              visitors: { current: overview.traffic.visitors, previous: overview.prevTraffic.visitors },
+              visits: { current: overview.traffic.sessions, previous: overview.prevTraffic.sessions },
+              pageviews: { current: overview.traffic.pageviews, previous: overview.prevTraffic.pageviews },
+              singlePageVisits: overview.traffic.bouncedSessions,
+              aiAssistantVisits: overview.aiVisits,
+              channels: overview.channels.map((c) => ({ channel: c.key, visits: c.sessions, visitors: c.visitors })),
+              sources: top(traffic.sources).map((s) => ({ source: s.key, visits: s.sessions })),
+              utmCampaigns: top(traffic.campaigns).map((s) => ({ campaign: s.key, visits: s.sessions })),
+              referrers: top(traffic.referrers).map((s) => ({ site: s.key, visits: s.sessions })),
+              topPages: top(traffic.pages).map((s) => ({ path: s.key, pageviews: s.pageviews })),
+              landingPages: top(traffic.entries).map((s) => ({ path: s.key, visits: s.sessions })),
+            }
+          : undefined,
+      conversions:
+        overview && want.has("conversions")
+          ? {
+              newAccounts: overview.signups,
+              accountsWithKnownSource: overview.attributedSignups,
+              checkIns: overview.checkins,
+              groupRequests: overview.groupRequests,
+              paidOrders: overview.purchases,
+              bookWaitlist: overview.waitlist,
+              byFirstChannel: overview.funnel,
+              signupLandingPages: overview.landing,
+            }
+          : undefined,
+      ...marketing,
+    };
+  },
+};
+
 export const DASHBOARD_PLUS_TOOLS: ToolDef[] = [
   stewardUsage, stewardAnalytics, stewardMember, stewardSettingsGet, stewardSettingsUpdate,
   portalLibrary,
   dmThreads, dmThread, dmSend,
   reportsRun,
+  analyticsSummary,
   productsList, pricesList,
   journeyList, journeyGet, journeyUpdate,
   clientsList,
