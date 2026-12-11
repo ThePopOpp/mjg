@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 
 type Stats = {
   recipients: number; queued: number; sent: number; failed: number; skipped: number; delivered: number; opened: number; clicked: number;
-  bounced: number; complained: number; unsubscribed: number; openRate: number; clickRate: number; bounceRate: number;
+  bounced: number; complained: number; unsubscribed: number; openRate: number; clickRate: number; bounceRate: number; confirmed?: number; checkIns?: number;
 };
 type Audience = { sources: string[]; requireNewsletter: boolean; tagsAny?: string[]; excludeTags?: string[]; roles?: string[] };
 type ListRow = {
@@ -462,6 +462,7 @@ export function CampaignsManager({
                       ["Sent", stats.sent], ["Queued", stats.queued], ["Delivered", stats.delivered], ["Opened", `${stats.opened} (${stats.openRate}%)`],
                       ["Clicked", `${stats.clicked} (${stats.clickRate}%)`], ["Unsubscribed", stats.unsubscribed], ["Bounced", stats.bounced], ["Spam reports", stats.complained],
                       ["Failed", stats.failed], ["Skipped", stats.skipped],
+                      ["Joined newsletter", stats.confirmed ?? 0], ["Check-Ins after", stats.checkIns ?? 0],
                     ] as Array<[string, string | number]>).map(([k, v]) => (
                       <div key={k} className="rounded-md border p-2"><dt className="text-xs text-muted-foreground">{k}</dt><dd className="font-semibold tabular-nums">{v}</dd></div>
                     ))}

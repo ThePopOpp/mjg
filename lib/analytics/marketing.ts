@@ -113,13 +113,21 @@ export async function getCampaignReport(w: Window) {
       unsubscribed: s?.unsubscribed ?? 0,
       openRate: s?.openRate ?? 0,
       clickRate: s?.clickRate ?? 0,
+      confirmedSubscriptions: s?.confirmed ?? 0,
+      checkInsAfter: s?.checkIns ?? 0,
     };
   });
   const [scheduled, drafts] = await Promise.all([
     headCount("email_campaigns", (q) => q.is("deleted_at", null).eq("status", "scheduled")),
     headCount("email_campaigns", (q) => q.is("deleted_at", null).eq("status", "draft")),
   ]);
-  return { totals: campaignTotals(rows), campaigns: rows, scheduled, drafts };
+  const totals = campaignTotals(rows);
+  return {
+    totals: { ...totals, confirmedSubscriptions: rows.reduce((a, r) => a + r.confirmedSubscriptions, 0), checkInsAfter: rows.reduce((a, r) => a + r.checkInsAfter, 0) },
+    campaigns: rows,
+    scheduled,
+    drafts,
+  };
 }
 
 export async function getInquiryReport(w: Window) {

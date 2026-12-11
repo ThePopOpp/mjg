@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { sendSmtpEmail } from "@/lib/email/smtp";
 import { suppressedEmails } from "@/lib/email/suppression";
 import { signUnsubscribe } from "@/lib/email/unsubscribe-token";
+import { CAMPAIGN_CONFIRM_TTL_MS, signNewsletterConfirm } from "@/lib/newsletter/token";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
   campaignStats,
@@ -97,8 +98,11 @@ export async function listCampaigns(limit = 50) {
   return (data ?? []).map((c) => ({ ...c, audience: normalizeAudience(c.audience), audienceSummary: describeAudience(normalizeAudience(c.audience)), stats: stats.get(c.id) ?? null }));
 }
 
+export type CampaignStatsWithConversions = ReturnType<typeof campaignStats> & { confirmed: number; checkIns: number };
+
+/** Per-campaign recipient stats plus conversions (newsletter confirmations via the Join link, Check-Ins after the send). */
 export async function statsFor(ids: string[]) {
-  const out = new Map<string, ReturnType<typeof campaignStats>>();
+  const out = new Map<string, CampaignStatsWithConversions>();
   if (!ids.length) return out;
   const rows: any[] = [];
   for (let from = 0; ; from += 1000) {
@@ -111,15 +115,21 @@ export async function statsFor(ids: string[]) {
     rows.push(...(data ?? []));
     if ((data ?? []).length < 1000) break;
   }
+  const conv = new Map<string, { confirmed: number; checkIns: number }>();
+  const { data: cv, error: cvError } = await db().rpc("campaign_conversions", { p_ids: ids });
+  if (cvError) throw new Error(`campaign_conversions: ${cvError.message}`);
+  for (const r of (cv ?? []) as { campaign_id: string; confirmed: number; check_ins: number }[]) {
+    conv.set(r.campaign_id, { confirmed: Number(r.confirmed) || 0, checkIns: Number(r.check_ins) || 0 });
+  }
   for (const id of ids) {
     const mine = rows.filter((r) => r.campaign_id === id);
-    if (mine.length) out.set(id, campaignStats(mine));
+    if (mine.length) out.set(id, { ...campaignStats(mine), ...(conv.get(id) ?? { confirmed: 0, checkIns: 0 }) });
   }
   return out;
 }
 
-export async function getCampaignStats(id: string) {
-  return (await statsFor([id])).get(id) ?? campaignStats([]);
+export async function getCampaignStats(id: string): Promise<CampaignStatsWithConversions> {
+  return (await statsFor([id])).get(id) ?? { ...campaignStats([]), confirmed: 0, checkIns: 0 };
 }
 
 export type CampaignInput = {
@@ -357,6 +367,8 @@ function render(c: Campaign, r: { email: string; firstName: string | null }, set
     unsubscribeUrl: `${base}/email/unsubscribe?t=${encodeURIComponent(token)}`,
     mailingAddress: settings.mailing_address,
     siteUrl: base,
+    confirmUrl: `${base}/newsletter/confirm?t=${encodeURIComponent(signNewsletterConfirm(r.email, r.firstName, Date.now(), { ttlMs: CAMPAIGN_CONFIRM_TTL_MS, campaignId: c.id }))}`,
+    preferencesUrl: `${base}/email/opt-out`,
   });
 }
 

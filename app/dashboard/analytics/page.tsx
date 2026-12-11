@@ -282,12 +282,12 @@ async function MarketingTab({ range }: { range: RangeKey }) {
         <Stat label="Inquiries" kpi={q?.total ?? zero} icon={Inbox} detail={q ? `${q.churchSpeaking.current} church speaking requests` : undefined} />
       </div>
 
-      <Panel title="Email campaigns" description="Campaigns that started sending in this period. Opens and clicks need Resend tracking switched on; Apple Mail can over-count opens.">
+      <Panel title="Email campaigns" description="Campaigns that started sending in this period. Joined = confirmed the newsletter through the email’s Join button; Check-Ins = recipients who completed a Check-In after it arrived. Opens and clicks need Resend tracking switched on; Apple Mail can over-count opens.">
         {err(m.campaigns) ? (
           <SectionError what="campaigns" error={err(m.campaigns)!} />
         ) : c && c.campaigns.length ? (
           <div className="space-y-4">
-            <div className="grid gap-3 text-sm sm:grid-cols-3 xl:grid-cols-6">
+            <div className="grid gap-3 text-sm sm:grid-cols-3 xl:grid-cols-4">
               {[
                 ["Sent", c.totals.sent.toLocaleString()],
                 ["Delivered", c.totals.delivered.toLocaleString()],
@@ -295,6 +295,8 @@ async function MarketingTab({ range }: { range: RangeKey }) {
                 ["Click rate", rate(c.totals.clickRate)],
                 ["Bounce rate", rate(c.totals.bounceRate)],
                 ["Unsubscribes", c.totals.unsubscribed.toLocaleString()],
+                ["Joined newsletter", c.totals.confirmedSubscriptions.toLocaleString()],
+                ["Check-Ins after", c.totals.checkInsAfter.toLocaleString()],
               ].map(([label, value]) => (
                 <div key={label} className="rounded-md border bg-secondary/40 p-3">
                   <p className="text-xs text-muted-foreground">{label}</p>
@@ -314,6 +316,8 @@ async function MarketingTab({ range }: { range: RangeKey }) {
                     <TableHead className="text-right">Clicked</TableHead>
                     <TableHead className="text-right">Bounced</TableHead>
                     <TableHead className="text-right">Unsubscribed</TableHead>
+                    <TableHead className="text-right">Joined</TableHead>
+                    <TableHead className="text-right">Check-Ins</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -330,6 +334,8 @@ async function MarketingTab({ range }: { range: RangeKey }) {
                       <TableCell className="text-right tabular-nums">{r.clicked.toLocaleString()} <span className="text-xs text-muted-foreground">({rate(r.clickRate)})</span></TableCell>
                       <TableCell className="text-right tabular-nums">{r.bounced}</TableCell>
                       <TableCell className="text-right tabular-nums">{r.unsubscribed}</TableCell>
+                      <TableCell className="text-right tabular-nums">{r.confirmedSubscriptions}</TableCell>
+                      <TableCell className="text-right tabular-nums">{r.checkInsAfter}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

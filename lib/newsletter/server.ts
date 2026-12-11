@@ -111,7 +111,7 @@ export async function confirmNewsletter(token: string, meta: { ip: string | null
   const now = new Date().toISOString();
   const { error } = await db
     .from("contacts")
-    .update({ newsletter_status: "subscribed", newsletter_status_at: now, newsletter_source: "newsletter_double_opt_in", email_opt_in: true, email_opt_out_at: null })
+    .update({ newsletter_status: "subscribed", newsletter_status_at: now, newsletter_source: claim.campaignId ? "campaign_join_link" : "newsletter_double_opt_in", email_opt_in: true, email_opt_out_at: null })
     .eq("id", contact.id);
   if (error) throw new Error(error.message);
   // A confirmed, fresh opt-in lifts an earlier unsubscribe (never a bounce or complaint).
@@ -127,7 +127,7 @@ export async function confirmNewsletter(token: string, meta: { ip: string | null
     disclosure_text: NEWSLETTER_CONSENT_TEXT,
     ip_address: meta.ip,
     user_agent: meta.userAgent,
-    metadata: { double_opt_in: true, requested_at: new Date(claim.requestedAt).toISOString(), previously_unsubscribed: row?.newsletter_status === "unsubscribed" || lifted },
+    metadata: { double_opt_in: true, ...(claim.campaignId ? { campaign_id: claim.campaignId, via: "campaign_join_link" } : {}), requested_at: new Date(claim.requestedAt).toISOString(), previously_unsubscribed: row?.newsletter_status === "unsubscribed" || lifted },
   });
   return { ok: true, already: false };
 }

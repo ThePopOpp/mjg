@@ -150,9 +150,23 @@ export type RenderInput = {
   unsubscribeUrl: string;
   mailingAddress: string | null;
   siteUrl: string;
+  /** Per-recipient one-click "join the newsletter" link ({{newsletter_confirm_url}}). */
+  confirmUrl?: string | null;
+  /** Email preferences page ({{preferences_url}}). */
+  preferencesUrl?: string | null;
 };
 
-function footer(input: RenderInput) {
+/**
+ * The legal footer. When the email already carries its own unsubscribe link (a
+ * designed template using {{unsubscribe_url}}), only the postal address is added
+ * so readers don't see two unsubscribe notices.
+ */
+function footer(input: RenderInput, bodyHasUnsubscribe = false) {
+  if (bodyHasUnsubscribe) {
+    return input.mailingAddress
+      ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;"><tr><td style="padding:0 24px 28px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:1.6;color:#8a8275;">${esc(input.mailingAddress)}</td></tr></table>`
+      : "";
+  }
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;"><tr><td style="padding:18px 24px 28px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:1.6;color:#8a8275;">
 You're receiving this because you're on the Michael J. Gauthier / Stewardship Blueprint email list.
 <a href="${esc(input.unsubscribeUrl)}" style="color:#8a8275;text-decoration:underline;">Unsubscribe</a>${input.mailingAddress ? `<br />${esc(input.mailingAddress)}` : ""}
@@ -185,17 +199,25 @@ function shell(body: string, input: RenderInput) {
  * the preheader goes first and the unsubscribe + postal-address footer last.
  */
 export function renderCampaignEmail(input: RenderInput): { subject: string; html: string; text: string } {
-  const data = { first_name: input.firstName, email: input.email, unsubscribe_url: input.unsubscribeUrl, site_url: input.siteUrl };
+  const data = {
+    first_name: input.firstName,
+    email: input.email,
+    unsubscribe_url: input.unsubscribeUrl,
+    site_url: input.siteUrl,
+    newsletter_confirm_url: input.confirmUrl ?? `${input.siteUrl}/newsletter`,
+    preferences_url: input.preferencesUrl ?? `${input.siteUrl}/email/opt-out`,
+  };
   const subject = mergeFields(input.subject, data, false).replace(/[\r\n]+/g, " ").trim();
   const body = mergeFields(input.html, data);
   const pre = input.preheader?.trim()
     ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${esc(mergeFields(input.preheader, data, false))}</div>`
     : "";
+  const own = body.includes(esc(input.unsubscribeUrl)) || body.includes(input.unsubscribeUrl);
   let html: string;
   if (/<\/body>/i.test(body)) {
-    html = body.replace(/<body([^>]*)>/i, (m) => `${m}${pre}`).replace(/<\/body>/i, `${footer(input)}</body>`);
+    html = body.replace(/<body([^>]*)>/i, (m) => `${m}${pre}`).replace(/<\/body>/i, `${footer(input, own)}</body>`);
   } else {
-    html = shell(body, input).replace(/<body([^>]*)>/i, (m) => `${m}${pre}`).replace(/<\/body>/i, `${footer(input)}</body>`);
+    html = shell(body, input).replace(/<body([^>]*)>/i, (m) => `${m}${pre}`).replace(/<\/body>/i, `${footer(input, own)}</body>`);
   }
   const text = `${htmlToText(body)}\n\n—\nUnsubscribe: ${input.unsubscribeUrl}${input.mailingAddress ? `\n${input.mailingAddress}` : ""}`;
   return { subject, html, text };
