@@ -212,7 +212,7 @@ async function calendar(ctx: LoaderCtx) {
   const base = month && /^\d{4}-\d{2}$/.test(month) ? new Date(`${month}-01T00:00:00`) : new Date();
   const from = new Date(base.getFullYear(), base.getMonth() - 1, 1).toISOString();
   const to = new Date(base.getFullYear(), base.getMonth() + 2, 1).toISOString();
-  const [bookings, events, items, tasks] = await Promise.all([
+  const [bookings, events, items, tasks, plans] = await Promise.all([
     db()
       .from("bookings")
       .select("id, invitee_name, start_at, end_at, status, booking_type:booking_types(name)")
@@ -225,8 +225,13 @@ async function calendar(ctx: LoaderCtx) {
     db().from("events").select("id, title, start_at, end_at, status").gte("start_at", from).lt("start_at", to).order("start_at").limit(300),
     listItems(ctx.profileId, ["reminder"]).catch(() => []),
     import("@/lib/project-manager/my-tasks").then((m) => m.getMyOpenTasks({ id: ctx.profileId, role: ctx.role, email: ctx.email })).catch(() => []),
+    // Your open Plans tasks (assigned to you, or unassigned in plans you own).
+    import("./plans").then((m) => m.loadPlansCards({ id: ctx.profileId, role: ctx.role, email: ctx.email }, {})).catch(() => null),
   ]);
-  type Entry = { id: string; kind: "booking" | "event" | "reminder" | "task"; title: string; at: string; href: string };
+  type Entry = { id: string; kind: "booking" | "event" | "reminder" | "task" | "plan"; title: string; at: string; href: string };
+  const planName = new Map((plans?.plans ?? []).map((p) => [p.id, p.name]));
+  const fromDay = from.slice(0, 10);
+  const toDay = to.slice(0, 10);
   const entries: Entry[] = [
     ...((bookings.data ?? []) as { id: string; invitee_name: string; start_at: string; booking_type: { name?: string } | null }[]).map((b) => ({
       id: `b-${b.id}`,
@@ -240,6 +245,10 @@ async function calendar(ctx: LoaderCtx) {
       .map((e) => ({ id: `e-${e.id}`, kind: "event" as const, title: e.title, at: e.start_at, href: "/dashboard/bookings" })),
     ...items.filter((i) => i.dueAt && !i.doneAt).map((i) => ({ id: `r-${i.id}`, kind: "reminder" as const, title: i.title || "Reminder", at: i.dueAt as string, href: "#reminders" })),
     ...tasks.map((t) => ({ id: `t-${t.id}`, kind: "task" as const, title: t.title, at: t.dueDate, href: "/dashboard/project-manager" })),
+    // Due dates are plain YYYY-MM-DD; the card places them on that calendar day.
+    ...(plans?.myTasks ?? [])
+      .filter((t) => t.due && t.due >= fromDay && t.due < toDay)
+      .map((t) => ({ id: `p-${t.id}`, kind: "plan" as const, title: `${t.title} · ${planName.get(t.planId) ?? "Plan"}`, at: t.due as string, href: `/dashboard/plans/${t.planId}` })),
   ];
   return { entries: entries.sort((a, b) => a.at.localeCompare(b.at)) };
 }

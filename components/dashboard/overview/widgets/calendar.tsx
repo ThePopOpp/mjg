@@ -7,11 +7,18 @@ import { cn } from "@/lib/utils";
 import { useWidgetData } from "../use-widget-data";
 import { Empty, Load, WidgetCard, relTime, type WidgetProps } from "./kit";
 
-type Entry = { id: string; kind: "booking" | "event" | "reminder" | "task"; title: string; at: string; href: string };
+type Entry = { id: string; kind: "booking" | "event" | "reminder" | "task" | "plan"; title: string; at: string; href: string };
 
-const DOT: Record<Entry["kind"], string> = { booking: "bg-[#b88a4a]", event: "bg-[#141211] dark:bg-[#f4f1ea]", reminder: "bg-sky-500", task: "bg-red-500" };
-const KIND_LABEL: Record<Entry["kind"], string> = { booking: "Booking", event: "Event", reminder: "Reminder", task: "Task due" };
+const DOT: Record<Entry["kind"], string> = { booking: "bg-[#b88a4a]", event: "bg-[#141211] dark:bg-[#f4f1ea]", reminder: "bg-sky-500", task: "bg-red-500", plan: "bg-violet-500" };
+const KIND_LABEL: Record<Entry["kind"], string> = { booking: "Booking", event: "Event", reminder: "Reminder", task: "Task due", plan: "Plan task" };
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+
+// A due date with no time ("2026-12-18") belongs to that calendar day wherever the
+// reader is. new Date() would read it as UTC midnight: the evening before in Arizona.
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const isAllDay = (e: Entry) => DATE_ONLY.test(e.at);
+const whenOf = (e: Entry) => (isAllDay(e) ? new Date(+e.at.slice(0, 4), +e.at.slice(5, 7) - 1, +e.at.slice(8, 10)) : new Date(e.at));
+const timeText = (e: Entry) => (isAllDay(e) ? "Due" : new Date(e.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
 
 export function CalendarMonthWidget() {
   const [cursor, setCursor] = useState(() => {
@@ -25,7 +32,7 @@ export function CalendarMonthWidget() {
   const byDay = useMemo(() => {
     const m = new Map<string, Entry[]>();
     for (const e of state.data?.entries ?? []) {
-      const k = dayKey(new Date(e.at));
+      const k = dayKey(whenOf(e));
       m.set(k, [...(m.get(k) ?? []), e]);
     }
     return m;
@@ -117,7 +124,7 @@ export function CalendarMonthWidget() {
                   <li key={e.id}>
                     <Link href={e.href.startsWith("#") ? "/dashboard" : e.href} className="flex items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-muted/60">
                       <span className={cn("h-2 w-2 shrink-0 rounded-full", DOT[e.kind])} aria-hidden />
-                      <span className="w-14 shrink-0 text-xs tabular-nums text-muted-foreground">{new Date(e.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>
+                      <span className="w-14 shrink-0 text-xs tabular-nums text-muted-foreground">{timeText(e)}</span>
                       <span className="min-w-0 flex-1 truncate">{e.title}</span>
                       <span className="sr-only">{KIND_LABEL[e.kind]}</span>
                     </Link>
@@ -148,11 +155,13 @@ export function UpcomingWidget({ def }: WidgetProps) {
       <Load state={state}>
         {(d) => {
           const now = Date.now();
-          const list = d.entries.filter((e) => new Date(e.at).getTime() >= now - 3_600_000).slice(0, 7);
+          // All-day items stay listed until their day ends.
+          // Plan tasks have their own cards; keep this one to bookings, events and reminders.
+          const list = d.entries.filter((e) => e.kind !== "plan" && (isAllDay(e) ? whenOf(e).getTime() + 86_400_000 > now : new Date(e.at).getTime() >= now - 3_600_000)).slice(0, 7);
           return list.length ? (
             <ul className="space-y-1.5">
               {list.map((e) => {
-                const dt = new Date(e.at);
+                const dt = whenOf(e);
                 return (
                   <li key={e.id} className="flex items-center gap-3">
                     <span className="flex w-11 shrink-0 flex-col items-center rounded-lg border bg-muted/40 py-1 leading-none">
@@ -162,7 +171,7 @@ export function UpcomingWidget({ def }: WidgetProps) {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{e.title}</span>
                       <span className="block text-xs text-muted-foreground">
-                        {KIND_LABEL[e.kind]} · {dt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} · {relTime(e.at)}
+                        {KIND_LABEL[e.kind]} · {isAllDay(e) ? "due" : dt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} · {relTime(dt.toISOString())}
                       </span>
                     </span>
                   </li>
