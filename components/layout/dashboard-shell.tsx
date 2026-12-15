@@ -23,17 +23,19 @@ type DashboardShellProps = {
   actionToken: string;
   children: React.ReactNode;
   profile: DashboardProfile;
+  /** Sidebar pages this person hid in Settings. */
+  hiddenNav?: string[];
 };
 
 const STORAGE_KEY = "mjg-sidebar-collapsed";
 
-export function DashboardShell({ actionToken, children, profile }: DashboardShellProps) {
+export function DashboardShell({ actionToken, children, profile, hiddenNav = [] }: DashboardShellProps) {
   const displayName = `${profile.firstName} ${profile.lastName}`.trim() || profile.email;
   const pathname = usePathname();
 
   // Facilitators and participants get their own scoped sidebars; everyone else gets the admin nav,
   // permission-filtered (shared with the Overview "All Features" panel).
-  const visibleEntries: NavEntry[] = visibleNav(profile.role);
+  const visibleEntries: NavEntry[] = visibleNav(profile.role, hiddenNav);
 
   const isActive = (href: string) => (href === "/dashboard" ? pathname === "/dashboard" : pathname === href || pathname.startsWith(`${href}/`));
   const groupActive = (g: NavGroup) => g.items.some((it) => isActive(it.href));

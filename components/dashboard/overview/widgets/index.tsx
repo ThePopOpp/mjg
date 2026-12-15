@@ -58,6 +58,7 @@ import { makeStatTile } from "./stats";
 import { ClockWidget, FeaturesWidget, SearchWidget, WeatherWidget } from "./toolbar";
 import { AgentAlertWidget, JobAlertWidget, NextTodoWidget, NotificationsWidget } from "./alerts";
 import { MyTasksWidget, RemindersWidget, TodoWidget } from "./tasks";
+import { PLAN_ICONS, PlanOverdueTile, PlanTasksDueWidget, PlanWeekTile, PlanWidget, PlansListWidget } from "./plans";
 import { CalendarMonthWidget, UpcomingWidget } from "./calendar";
 import { CallsWidget, DmsWidget, EmailWidget, SmsWidget } from "./comms";
 import { LeadsPipelineWidget, OrdersWidget, RecentLeadsWidget, RevenueWidget, SignupsWidget, SourcesWidget, TopPagesWidget, TrafficWidget } from "./business";
@@ -107,6 +108,12 @@ export const WIDGET_UI: Record<string, WidgetUi> = {
   "tasks.my": { icon: ListTodo, Component: MyTasksWidget, bare: true },
   "tools.todo": { icon: CheckSquare, Component: TodoWidget },
   "tools.reminders": { icon: AlarmClock, Component: RemindersWidget },
+
+  "plans.list": { icon: PLAN_ICONS.list, Component: PlansListWidget },
+  "plans.plan": { icon: PLAN_ICONS.plan, Component: PlanWidget },
+  "plans.due": { icon: PLAN_ICONS.due, Component: PlanTasksDueWidget },
+  "plans.stat-overdue": { icon: PLAN_ICONS.overdue, Component: PlanOverdueTile, bare: true },
+  "plans.stat-week": { icon: PLAN_ICONS.week, Component: PlanWeekTile, bare: true },
 
   "calendar.month": { icon: CalendarDays, Component: CalendarMonthWidget },
   "calendar.upcoming": { icon: CalendarRange, Component: UpcomingWidget },

@@ -3,15 +3,20 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { EmailTestForm } from "@/components/settings/email-test-form";
 import { DmSettingsCard } from "@/components/direct-messages/dm-settings-card";
 import { FabSettingsCard } from "@/components/settings/fab-settings-card";
+import { SidebarSettingsCard } from "@/components/settings/sidebar-settings-card";
+import { getHiddenNav } from "@/lib/dashboard/nav-prefs";
 import { ROLES } from "@/lib/rbac/roles";
 import { getCurrentProfile } from "@/lib/auth/server";
 
 export default async function SettingsPage() {
   const profile = await getCurrentProfile();
+  const hiddenNav = profile ? await getHiddenNav(profile.id).catch(() => []) : [];
 
   return (
     <div className="space-y-6">
       <SectionHeader title="Settings" description="Manage dashboard preferences, Supabase-backed configuration, and admin defaults." />
+
+      {profile ? <SidebarSettingsCard role={profile.role} initialHidden={hiddenNav} /> : null}
 
       <DmSettingsCard />
 

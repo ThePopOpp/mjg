@@ -386,6 +386,19 @@ export async function staffEmails(): Promise<Set<string>> {
   return new Set((data ?? []).map((p) => String(p.email).toLowerCase()));
 }
 
+/** First names for test recipients: account profile first, then contact record. */
+async function testFirstNames(emails: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const first = (v: unknown) => String(v ?? "").trim().split(/\s+/)[0] ?? "";
+  const [{ data: profiles }, { data: contacts }] = await Promise.all([
+    db().from("profiles").select("email, full_name").in("email", emails),
+    db().from("contacts").select("email, first_name").in("email", emails),
+  ]);
+  for (const c of contacts ?? []) { const n = first(c.first_name); if (n) out.set(String(c.email).toLowerCase(), n); }
+  for (const p of profiles ?? []) { const n = first(p.full_name); if (n) out.set(String(p.email).toLowerCase(), n); }
+  return out;
+}
+
 export async function sendCampaignTest(id: string, to: string[], opts: { actorId: string | null; restrictTo?: Set<string> }) {
   const c = await getCampaign(id);
   if (!c.subject.trim() || !c.html.trim()) throw new Error("Add a subject and content first.");
@@ -395,10 +408,11 @@ export async function sendCampaignTest(id: string, to: string[], opts: { actorId
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error(`${e} isn't an email address.`);
     if (opts.restrictTo && !opts.restrictTo.has(e)) throw new Error(`${e} isn't a staff address. Tests through the connector go only to Super Admin / Admin emails.`);
   }
-  const settings = await getMarketingSettings();
+  const [settings, names] = await Promise.all([getMarketingSettings(), testFirstNames(list)]);
   const results: Array<{ email: string; ok: boolean; error?: string }> = [];
   for (const email of list) {
-    const mail = render(c, { email, firstName: "Friend" }, settings);
+    // Use the tester's own first name, so the greeting looks like the real send.
+    const mail = render(c, { email, firstName: names.get(email) ?? null }, settings);
     try {
       const res = await sendSmtpEmail({
         to: email,
@@ -416,7 +430,7 @@ export async function sendCampaignTest(id: string, to: string[], opts: { actorId
   if (results.some((r) => r.ok)) {
     await db().from("email_campaigns").update({ test_sent_at: new Date().toISOString(), test_sent_to: list, updated_by: opts.actorId }).eq("id", id);
   }
-  return { sent: results.filter((r) => r.ok).length, results, note: "Test emails use the name “Friend” and carry a [Test] subject prefix." };
+  return { sent: results.filter((r) => r.ok).length, results, note: "Each test uses the recipient's own first name (from their account or contact record) and carries a [Test] subject prefix." };
 }
 
 export async function scheduleCampaign(id: string, when: Date, actorId: string | null) {

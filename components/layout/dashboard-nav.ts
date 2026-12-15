@@ -190,16 +190,40 @@ export function navForRole(role: AppRole): NavEntry[] {
     : dashboardNav;
 }
 
-/** Permission-filtered nav: items the role can't see are dropped, then empty groups. */
-export function visibleNav(role: AppRole): NavEntry[] {
+/** Pages that can never be hidden from the sidebar, so nobody can lose the way back. */
+export const UNHIDEABLE_NAV = new Set(["/dashboard", "/dashboard/settings", "/dashboard/preferences"]);
+
+/** Every sidebar href that may be hidden (any role's nav). */
+export function hideableHrefs(): Set<string> {
+  const out = new Set<string>();
+  for (const nav of [dashboardNav, facilitatorNav, participantNav, churchAdminNav])
+    for (const e of nav) for (const it of e.kind === "group" ? e.items : [e]) if (!UNHIDEABLE_NAV.has(it.href)) out.add(it.href);
+  return out;
+}
+
+/** Keep only real, hideable hrefs (deduped, capped). Shared by the API and the layout. */
+export function cleanHiddenNav(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const allowed = hideableHrefs();
+  return [...new Set(raw.filter((h): h is string => typeof h === "string" && allowed.has(h)))].slice(0, 100);
+}
+
+/**
+ * Permission-filtered nav: items the role can't see are dropped, then any the person
+ * chose to hide in Settings, then empty groups. A group left with one item shows as
+ * that item.
+ */
+export function visibleNav(role: AppRole, hidden: readonly string[] = []): NavEntry[] {
+  const hide = new Set(hidden.filter((h) => !UNHIDEABLE_NAV.has(h)));
+  const show = (it: NavLeaf) => (!it.permission || can(role, it.permission)) && !hide.has(it.href);
   return navForRole(role)
     .map((entry): NavEntry | null => {
       if (entry.kind === "group") {
-        const items = entry.items.filter((it) => !it.permission || can(role, it.permission));
+        const items = entry.items.filter(show);
         if (items.length === 1) return { kind: "item", ...items[0] };
         return items.length ? { ...entry, items } : null;
       }
-      return !entry.permission || can(role, entry.permission) ? entry : null;
+      return show(entry) ? entry : null;
     })
     .filter((e): e is NavEntry => e !== null);
 }

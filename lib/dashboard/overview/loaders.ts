@@ -201,6 +201,11 @@ async function mytasks(ctx: LoaderCtx) {
   return { tasks: await getMyOpenTasks({ id: ctx.profileId, role: ctx.role, email: ctx.email }) };
 }
 
+async function plans(ctx: LoaderCtx) {
+  const { loadPlansCards } = await import("./plans");
+  return loadPlansCards({ id: ctx.profileId, role: ctx.role, email: ctx.email }, { today: ctx.params.get("today"), planId: ctx.params.get("plan") });
+}
+
 async function calendar(ctx: LoaderCtx) {
   // A month either side of the requested month, so paging is instant.
   const month = ctx.params.get("month"); // YYYY-MM
@@ -507,6 +512,7 @@ export const LOADERS: Record<string, Loader> = {
   alerts,
   notifications,
   mytasks,
+  plans,
   calendar,
   items,
   dms,

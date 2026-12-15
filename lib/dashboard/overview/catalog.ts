@@ -13,6 +13,7 @@ export type WidgetCategory =
   | "alerts"
   | "stats"
   | "tasks"
+  | "plans"
   | "calendar"
   | "communications"
   | "financials"
@@ -32,6 +33,7 @@ export const CATEGORY_LABELS: Record<WidgetCategory, string> = {
   alerts: "Notifications",
   stats: "Stat Cards",
   tasks: "Tasks",
+  plans: "Plans",
   calendar: "Calendar",
   communications: "Communications",
   financials: "Financials",
@@ -128,6 +130,13 @@ export const WIDGETS: WidgetDef[] = [
   { id: "tasks.my", title: "My Tasks", description: "Project tasks assigned to you, overdue first, in a sliding row.", category: "tasks", span: 12, access: "staff", source: "mytasks", refreshMs: 120_000 },
   { id: "tools.todo", title: "To-Do List", description: "Your private checklist.", category: "tasks", span: 4, access: "any", source: "items" },
   { id: "tools.reminders", title: "Reminders", description: "Set a reminder; it arrives as a notification when due.", category: "tasks", span: 4, access: "any", source: "items" },
+
+  // ── Plans ──────────────────────────────────────────────────────────────────
+  { id: "plans.list", title: "My Plans", description: "Your plans with progress, overdue and due-this-week counts. Switch between your plans and every plan you can see.", category: "plans", span: 6, minSpan: 4, access: "staff", source: "plans", refreshMs: 120_000, keywords: "plan builder projects progress" },
+  { id: "plans.plan", title: "Plan", description: "One plan you choose: its stages and open tasks, with filters for a stage or only your tasks. Add one for each plan you work in.", category: "plans", span: 6, minSpan: 4, access: "staff", source: "plans", refreshMs: 120_000, single: false, keywords: "plan builder board kanban stage pipeline" },
+  { id: "plans.due", title: "Plan Tasks Due", description: "Your open plan tasks across every plan, by overdue, today and the next 7 days. Tick one off right here.", category: "plans", span: 6, minSpan: 4, access: "staff", source: "plans", refreshMs: 120_000, keywords: "plan builder todo deadlines overdue" },
+  { id: "plans.stat-overdue", title: "Overdue Plan Tasks", description: "How many of your plan tasks are past due.", category: "plans", span: 3, access: "staff", source: "plans", tile: true, refreshMs: 120_000, keywords: "plan builder late" },
+  { id: "plans.stat-week", title: "Plan Tasks This Week", description: "Your plan tasks due today through the next 7 days.", category: "plans", span: 3, access: "staff", source: "plans", tile: true, refreshMs: 120_000, keywords: "plan builder due" },
 
   // ── Calendar ───────────────────────────────────────────────────────────────
   { id: "calendar.month", title: "Month Calendar", description: "This month with bookings, events, tasks and reminders.", category: "calendar", span: 6, minSpan: 4, access: "staff", source: "calendar" },
