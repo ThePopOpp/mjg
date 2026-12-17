@@ -125,7 +125,12 @@ export async function publishAutomation(id: string, opts: { note?: string; backf
   const { data: cursor } = await db().from("automation_watch_cursors").select("trigger_type").eq("automation_id", id).maybeSingle();
   const backfill = Math.max(0, Math.min(90, opts.backfillDays ?? 0));
   if (!cursor || cursor.trigger_type !== trig.type || backfill > 0) {
-    await db().from("automation_watch_cursors").upsert({ automation_id: id, trigger_type: trig.type, last_seen_at: new Date(Date.now() - backfill * 86400000).toISOString(), updated_at: new Date().toISOString() });
+    // Start from the DATABASE clock (the new version's created_at), not this server's clock:
+    // trigger rows are stamped by the database, so any drift here would silently skip people.
+    const { data: live } = await db().from("automation_versions").select("created_at").eq("automation_id", id).order("version", { ascending: false }).limit(1).maybeSingle();
+    const dbNow = Date.parse(live?.created_at ?? "") || Date.now();
+    const { error: cursorError } = await db().from("automation_watch_cursors").upsert({ automation_id: id, trigger_type: trig.type, last_seen_at: new Date(dbNow - backfill * 86400000).toISOString(), updated_at: new Date().toISOString() });
+    if (cursorError) throw cursorError;
   }
   return { version: (version as any)?.version ?? null, status: a.status === "draft" ? "active" : a.status };
 }

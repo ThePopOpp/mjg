@@ -37,11 +37,20 @@ export function subjectKey(s: Subject): string | null {
 /** Fills in what we can find about a person from their email (participant, account, contact). */
 export async function enrichSubject(input: Subject): Promise<Subject> {
   const s: Subject = { ...input, email: input.email?.trim().toLowerCase() || null };
-  if (!s.email) return s;
+  if (!s.email && !s.participant_id && !s.profile_id && !s.contact_id) return s;
+  // Look a record up by the id the trigger gave us, otherwise by email — so a signed-in
+  // person's phone and name are still found when the trigger only carried their id.
+  const find = (table: "participants" | "profiles" | "contacts", cols: string, givenId: string | null | undefined) => {
+    if (givenId) return db().from(table).select(cols).eq("id", givenId).maybeSingle();
+    if (!s.email) return Promise.resolve({ data: null });
+    let q = db().from(table).select(cols).ilike("email", s.email);
+    if (table !== "profiles") q = q.is("deleted_at", null);
+    return q.limit(1).maybeSingle();
+  };
   const [participant, profile, contact] = await Promise.all([
-    s.participant_id ? Promise.resolve({ data: null }) : db().from("participants").select("id,first_name,last_name,phone").ilike("email", s.email).is("deleted_at", null).limit(1).maybeSingle(),
-    s.profile_id ? Promise.resolve({ data: null }) : db().from("profiles").select("id,first_name,last_name,full_name,phone").ilike("email", s.email).limit(1).maybeSingle(),
-    s.contact_id ? Promise.resolve({ data: null }) : db().from("contacts").select("id,first_name,last_name,phone").ilike("email", s.email).is("deleted_at", null).limit(1).maybeSingle(),
+    find("participants", "id,first_name,last_name,phone", s.participant_id),
+    find("profiles", "id,first_name,last_name,full_name,phone", s.profile_id),
+    find("contacts", "id,first_name,last_name,phone", s.contact_id),
   ]);
   const p: any = participant.data, pr: any = profile.data, c: any = contact.data;
   return {
