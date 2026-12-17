@@ -3,9 +3,11 @@
 import { AlertTriangle, ExternalLink, Plus, Trash2, X } from "lucide-react";
 import { BlockIcon } from "@/components/automations/block-icon";
 import { outLabel } from "@/components/automations/flow-node";
+import { Choice, SuggestInput } from "@/components/automations/pickers";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { TimePicker } from "@/components/ui/time-picker";
 import { DAYS, RULE_KINDS, blockDef, outputsOf, type ConditionRule, type Flow, type FlowNode, type Issue, type RuleKind } from "@/lib/automations/schema";
 import { cn } from "@/lib/utils";
 
@@ -21,15 +23,16 @@ export type BuilderOptions = {
 
 export type AutomationSettings = { enrollment: "once" | "every_time"; daily_cap: number; description: string | null };
 
-const selectClass = "flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+// `plain` for pickers (Select, TimePicker, suggestions): a wrapping <label> would forward
+// clicks inside their popups back to the trigger. Those pass their own aria-label.
+function Field({ label, hint, plain, children }: { label: string; hint?: string; plain?: boolean; children: React.ReactNode }) {
+  const Tag = plain ? "div" : "label";
   return (
-    <label className="block space-y-1.5">
-      <span className="text-sm font-medium">{label}</span>
+    <Tag className="block space-y-1.5">
+      <span className="block text-sm font-medium">{label}</span>
       {children}
       {hint ? <span className="block text-xs text-muted-foreground">{hint}</span> : null}
-    </label>
+    </Tag>
   );
 }
 
@@ -79,11 +82,9 @@ function FlowSettings({ flow, issues, settings, onChange, onSelect, onSettings }
       <Field label="Name">
         <Input value={flow.name} maxLength={80} onChange={(e) => onChange((f) => ({ ...f, name: e.target.value }))} />
       </Field>
-      <Field label="Who can enter" hint="Once per person is safest: nobody gets the same series twice.">
-        <select className={selectClass} value={settings.enrollment} onChange={(e) => onSettings({ enrollment: e.target.value as AutomationSettings["enrollment"] })}>
-          <option value="once">Once per person</option>
-          <option value="every_time">Every time the trigger happens</option>
-        </select>
+      <Field plain label="Who can enter" hint="Once per person is safest: nobody gets the same series twice.">
+        <Choice ariaLabel="Who can enter" value={settings.enrollment} onChange={(v) => onSettings({ enrollment: v as AutomationSettings["enrollment"] })}
+          options={[{ value: "once", label: "Once per person" }, { value: "every_time", label: "Every time the trigger happens" }]} />
       </Field>
       <Field label="Daily send limit" hint="Emails + texts per day. When reached, people wait and continue later.">
         <Input type="number" min={1} max={5000} value={settings.daily_cap} onChange={(e) => onSettings({ daily_cap: Number(e.target.value) || 1 })} />
@@ -92,8 +93,8 @@ function FlowSettings({ flow, issues, settings, onChange, onSelect, onSettings }
         <Input value={flow.settings.timezone} maxLength={60} onChange={(e) => set({ timezone: e.target.value })} placeholder="America/Phoenix" />
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Quiet from"><Input type="time" value={flow.settings.quietStart} onChange={(e) => set({ quietStart: e.target.value })} /></Field>
-        <Field label="Quiet until"><Input type="time" value={flow.settings.quietEnd} onChange={(e) => set({ quietEnd: e.target.value })} /></Field>
+        <Field plain label="Quiet from"><TimePicker value={flow.settings.quietStart} onChange={(v) => set({ quietStart: v })} /></Field>
+        <Field plain label="Quiet until"><TimePicker value={flow.settings.quietEnd} onChange={(v) => set({ quietEnd: v })} /></Field>
       </div>
       <p className="-mt-3 text-xs text-muted-foreground">Texts are never sent during quiet hours; they wait until morning.</p>
       <Field label="Notes (optional)">
@@ -119,16 +120,13 @@ function TemplateField({ value, options, onChange }: { value: string; options: B
   const usable = options.templates.filter((t) => t.status !== "archived");
   return (
     <div className="space-y-2">
-      <Field label="Email template" hint="Your existing templates, sent exactly as they are. Edit them in the template editor.">
-        <select className={selectClass} value={value} onChange={(e) => onChange(e.target.value)}>
-          <option value="">Choose a template…</option>
-          {["active", "draft"].map((status) => (
-            <optgroup key={status} label={status === "active" ? "Active templates" : "Draft templates"}>
-              {usable.filter((t) => t.status === status).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </optgroup>
-          ))}
-          {current?.status === "archived" ? <option value={current.id}>{current.name} (archived — can't send)</option> : null}
-        </select>
+      <Field plain label="Email template" hint="Your existing templates, sent exactly as they are. Edit them in the template editor.">
+        <Choice ariaLabel="Email template" value={value} onChange={onChange} placeholder="Choose a template…"
+          groups={[
+            { label: "Active templates", options: usable.filter((t) => t.status === "active").map((t) => ({ value: t.id, label: t.name })) },
+            { label: "Draft templates", options: usable.filter((t) => t.status === "draft").map((t) => ({ value: t.id, label: t.name })) },
+            { label: "Archived", options: current?.status === "archived" ? [{ value: current.id, label: `${current.name} (archived — can't send)` }] : [] },
+          ]} />
       </Field>
       {value ? (
         <a href={`/dashboard/emails/editor?id=${value}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-[#8a6430] underline underline-offset-2">
@@ -141,14 +139,13 @@ function TemplateField({ value, options, onChange }: { value: string; options: B
 
 function TagField({ value, tags, onChange, label = "Tag" }: { value: string; tags: string[]; onChange: (v: string) => void; label?: string }) {
   return (
-    <Field label={label} hint="Pick an existing tag or type a new one.">
-      <Input list="automation-tags" value={value} onChange={(e) => onChange(e.target.value)} placeholder="e.g. facilitator" />
-      <datalist id="automation-tags">{tags.map((t) => <option key={t} value={t} />)}</datalist>
+    <Field plain label={label} hint="Pick an existing tag or type a new one.">
+      <SuggestInput ariaLabel={label} value={value} onChange={onChange} suggestions={tags} placeholder="e.g. facilitator" />
     </Field>
   );
 }
 
-function RulesEditor({ rules, onChange, flow, nodeId }: { rules: ConditionRule[]; onChange: (r: ConditionRule[]) => void; flow: Flow; nodeId: string }) {
+function RulesEditor({ rules, onChange, flow, nodeId, tags }: { rules: ConditionRule[]; onChange: (r: ConditionRule[]) => void; flow: Flow; nodeId: string; tags: string[] }) {
   const update = (i: number, patch: Partial<ConditionRule>) => onChange(rules.map((r, k) => (k === i ? { ...r, ...patch } : r)));
   const nextOut = () => { for (let n = 1; n < 50; n++) if (!rules.some((r) => r.out === `rule_${n}`)) return `rule_${n}`; return `rule_${Date.now() % 1000}`; };
   const earlier = flow.nodes.filter((n) => n.id !== nodeId && !blockDef(n.type).trigger);
@@ -162,32 +159,24 @@ function RulesEditor({ rules, onChange, flow, nodeId }: { rules: ConditionRule[]
           <div key={r.out} className="space-y-2 rounded-lg border p-2.5">
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold text-muted-foreground">If</span>
-              <select className={cn(selectClass, "h-8")} value={r.kind} onChange={(e) => update(i, { kind: e.target.value as RuleKind })}>
-                {RULE_KINDS.map((k) => <option key={k} value={k}>{RULE_KIND_LABEL[k]}</option>)}
-              </select>
+              <Choice className="h-8" ariaLabel="Rule" value={r.kind} onChange={(v) => update(i, { kind: v as RuleKind })}
+                options={RULE_KINDS.map((k) => ({ value: k, label: RULE_KIND_LABEL[k] }))} />
               <Button type="button" size="icon" variant="ghost" aria-label="Remove rule" disabled={rules.length === 1} onClick={() => onChange(rules.filter((_, k) => k !== i))}><X className="h-3.5 w-3.5" /></Button>
             </div>
             {needsField ? (
               r.kind === "step_output" ? (
-                <select className={cn(selectClass, "h-8")} value={r.field ?? ""} onChange={(e) => update(i, { field: e.target.value })}>
-                  <option value="">Which step…</option>
-                  {earlier.map((n) => <option key={n.id} value={n.id}>{n.label || blockDef(n.type).label} ({n.id})</option>)}
-                </select>
+                <Choice className="h-8" ariaLabel="Which step" value={r.field ?? ""} onChange={(v) => update(i, { field: v })} placeholder="Which step…"
+                  options={earlier.map((n) => ({ value: n.id, label: `${n.label || blockDef(n.type).label} (${n.id})` }))} />
               ) : (
-                <>
-                  <Input className="h-8" list="automation-fields" value={r.field ?? ""} onChange={(e) => update(i, { field: e.target.value })} placeholder="trigger.stage" />
-                  <datalist id="automation-fields">{FIELD_SUGGESTIONS.map((f) => <option key={f} value={f} />)}</datalist>
-                </>
+                <SuggestInput className="h-8" ariaLabel="Field" value={r.field ?? ""} onChange={(v) => update(i, { field: v })} suggestions={FIELD_SUGGESTIONS} placeholder="trigger.stage" />
               )
             ) : null}
             {needsValue ? (
               r.kind === "step_output" ? (
-                <select className={cn(selectClass, "h-8")} value={r.value ?? ""} onChange={(e) => update(i, { value: e.target.value })}>
-                  <option value="">Result…</option>
-                  {(() => { const n = flow.nodes.find((x) => x.id === r.field); return n ? outputsOf(n).map((o) => <option key={o} value={o}>{outLabel(n, o)}</option>) : null; })()}
-                </select>
+                <Choice className="h-8" ariaLabel="Result" value={r.value ?? ""} onChange={(v) => update(i, { value: v })} placeholder="Result…"
+                  options={(() => { const n = flow.nodes.find((x) => x.id === r.field); return n ? outputsOf(n).map((o) => ({ value: o, label: outLabel(n, o) })) : []; })()} />
               ) : (
-                <Input className="h-8" list={r.kind.includes("tag") ? "automation-tags" : undefined} value={r.value ?? ""} onChange={(e) => update(i, { value: e.target.value })} placeholder={r.kind.includes("tag") ? "tag name" : "value"} />
+                <SuggestInput className="h-8" ariaLabel="Value" value={r.value ?? ""} onChange={(v) => update(i, { value: v })} suggestions={r.kind.includes("tag") ? tags : []} placeholder={r.kind.includes("tag") ? "tag name" : "value"} />
               )
             ) : null}
           </div>
@@ -205,28 +194,22 @@ function BlockForm({ node, flow, options, setConfig }: { node: FlowNode; flow: F
   switch (node.type) {
     case "trigger.account_created":
       return (
-        <Field label="Which accounts">
-          <select className={selectClass} value={c.role ?? "any"} onChange={(e) => set({ role: e.target.value })}>
-            <option value="any">Participants and facilitators</option>
-            <option value="participant">Participants only</option>
-            <option value="facilitator">Facilitators only</option>
-          </select>
+        <Field plain label="Which accounts">
+          <Choice ariaLabel="Which accounts" value={c.role ?? "any"} onChange={(v) => set({ role: v })}
+            options={[{ value: "any", label: "Participants and facilitators" }, { value: "participant", label: "Participants only" }, { value: "facilitator", label: "Facilitators only" }]} />
         </Field>
       );
     case "trigger.form_submitted":
       return (
-        <Field label="Which form">
-          <select className={selectClass} value={c.formType ?? ""} onChange={(e) => set({ formType: e.target.value })}>
-            <option value="">Any website form</option>
-            {options.formTypes.map((f) => <option key={f} value={f}>{f}</option>)}
-          </select>
+        <Field plain label="Which form">
+          <Choice ariaLabel="Which form" value={c.formType ?? ""} onChange={(v) => set({ formType: v })}
+            options={[{ value: "", label: "Any website form" }, ...options.formTypes.map((f) => ({ value: f, label: f }))]} />
         </Field>
       );
     case "trigger.purchase_completed":
       return (
-        <Field label="Which offer" hint="Leave empty for any paid order.">
-          <Input list="automation-offers" value={c.offerKey ?? ""} onChange={(e) => set({ offerKey: e.target.value })} />
-          <datalist id="automation-offers">{options.offerKeys.map((o) => <option key={o} value={o} />)}</datalist>
+        <Field plain label="Which offer" hint="Leave empty for any paid order.">
+          <SuggestInput ariaLabel="Which offer" value={c.offerKey ?? ""} onChange={(v) => set({ offerKey: v })} suggestions={options.offerKeys} />
         </Field>
       );
     case "trigger.tag_added":
@@ -254,17 +237,16 @@ function BlockForm({ node, flow, options, setConfig }: { node: FlowNode; flow: F
       return (
         <div className="grid grid-cols-2 gap-3">
           <Field label="Wait for"><Input type="number" min={1} max={365} value={c.amount ?? 1} onChange={(e) => set({ amount: Math.max(1, Math.min(365, Number(e.target.value) || 1)) })} /></Field>
-          <Field label="Unit">
-            <select className={selectClass} value={c.unit ?? "days"} onChange={(e) => set({ unit: e.target.value })}>
-              <option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days">Days</option>
-            </select>
+          <Field plain label="Unit">
+            <Choice ariaLabel="Unit" value={c.unit ?? "days"} onChange={(v) => set({ unit: v })}
+              options={[{ value: "minutes", label: "Minutes" }, { value: "hours", label: "Hours" }, { value: "days", label: "Days" }]} />
           </Field>
         </div>
       );
     case "wait_until":
       return (
         <div className="space-y-3">
-          <Field label="Time of day" hint={`In ${flow.settings.timezone}.`}><Input type="time" value={c.time ?? "09:00"} onChange={(e) => set({ time: e.target.value })} /></Field>
+          <Field plain label="Time of day" hint={`In ${flow.settings.timezone}.`}><TimePicker value={c.time ?? "09:00"} onChange={(v) => set({ time: v })} /></Field>
           <div className="space-y-1.5">
             <p className="text-sm font-medium">On these days <span className="font-normal text-muted-foreground">(none = any day)</span></p>
             <div className="flex flex-wrap gap-1.5">
@@ -280,7 +262,7 @@ function BlockForm({ node, flow, options, setConfig }: { node: FlowNode; flow: F
         </div>
       );
     case "condition":
-      return <RulesEditor rules={(c.rules ?? []) as ConditionRule[]} onChange={(rules) => set({ rules })} flow={flow} nodeId={node.id} />;
+      return <RulesEditor rules={(c.rules ?? []) as ConditionRule[]} onChange={(rules) => set({ rules })} flow={flow} nodeId={node.id} tags={options.tags} />;
     default:
       return null;
   }
@@ -313,16 +295,13 @@ function BlockSettings({ flow, node, options, issues, onChange, onSelect }: {
         <div className="space-y-2">
           <p className="text-sm font-medium">Where each output goes</p>
           {outputsOf(node).map((out) => (
-            <div key={out} className="grid grid-cols-[7rem_1fr] items-center gap-2 text-sm">
+            <div key={out} className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2 text-sm">
               <span className="truncate text-muted-foreground" title={outLabel(node, out)}>{outLabel(node, out)}</span>
-              <select className={selectClass} aria-label={`Where "${outLabel(node, out)}" goes`} value={node.next[out] ?? ""} onChange={(e) => update((n) => {
+              <Choice className="min-w-0" ariaLabel={`Where "${outLabel(node, out)}" goes`} value={node.next[out] ?? ""} onChange={(v) => update((n) => {
                 const next = { ...n.next };
-                if (e.target.value) next[out] = e.target.value; else delete next[out];
+                if (v) next[out] = v; else delete next[out];
                 return { ...n, next };
-              })}>
-                <option value="">Not connected (ends)</option>
-                {others.map((o) => <option key={o.id} value={o.id}>{o.label || blockDef(o.type).label} ({o.id})</option>)}
-              </select>
+              })} options={[{ value: "", label: "Not connected (ends)" }, ...others.map((o) => ({ value: o.id, label: `${o.label || blockDef(o.type).label} (${o.id})` }))]} />
             </div>
           ))}
         </div>

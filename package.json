@@ -85,6 +85,7 @@
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "react-resizable-panels": "^4.27.5",
     "stripe": "^23.0.0",
     "tailwind-merge": "^2.6.0",
     "three": "^0.180.0",

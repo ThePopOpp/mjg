@@ -181,7 +181,7 @@ export function DashboardShell({ actionToken, children, profile, hiddenNav = [] 
               <PanelLeft className="h-5 w-5" />
             </Button>
 
-            <div className="relative hidden w-full max-w-xl sm:block">
+            <div className="relative hidden min-w-0 max-w-xl flex-1 sm:block">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               {/* Opens the dashboard-wide search palette (Ctrl/⌘ K). */}
               <Input
@@ -198,7 +198,7 @@ export function DashboardShell({ actionToken, children, profile, hiddenNav = [] 
                 }}
               />
             </div>
-            <div className="ml-auto flex items-center gap-1.5 sm:gap-3">
+            <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-3">
               {/* Install prompt takes room on small screens — desktop/tablet only */}
               <span className="hidden sm:inline-flex">
                 <InstallAppButton />
@@ -206,8 +206,8 @@ export function DashboardShell({ actionToken, children, profile, hiddenNav = [] 
               <MessagesBell />
               {profile.viewRoles.length > 1 && <ViewAsSwitcher role={profile.role} viewRoles={profile.viewRoles} />}
               <ThemeToggle />
-              <div className="hidden text-right sm:block">
-                <p className="text-sm font-medium">{displayName}</p>
+              <div className="hidden whitespace-nowrap text-right md:block">
+                <p className="max-w-[12rem] truncate text-sm font-medium">{displayName}</p>
                 <p className="text-xs text-muted-foreground">{ROLE_LABELS[profile.role]}</p>
               </div>
               <Link href="/dashboard/profile" aria-label="My Profile" className="shrink-0">

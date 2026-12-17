@@ -119,7 +119,7 @@ export function FlowCanvas({ flow, issues, selected, focus, path, templates, onS
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} />
         <Controls showInteractive={false} position="bottom-left" />
-        <MiniMap position="bottom-right" pannable zoomable nodeColor="#c9b79a" nodeStrokeColor="#8a6430" nodeBorderRadius={6} className="!hidden lg:!block" />
+        <MiniMap position="bottom-right" pannable zoomable nodeColor="#c9b79a" nodeStrokeColor="#8a6430" nodeBorderRadius={6} style={{ width: 150, height: 100 }} className="!hidden !border !border-border !bg-background/80 lg:!block" />
       </ReactFlow>
     </div>
   );

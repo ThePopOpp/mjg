@@ -4,19 +4,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ReactFlowProvider } from "@xyflow/react";
 import {
-  AlertTriangle, ArrowLeft, Archive, Braces, CheckCircle2, Download, FlaskConical, History, Loader2, MoreHorizontal, Pause, Play, Rocket,
-  Upload, Users, Workflow,
+  AlertTriangle, ArrowLeft, Archive, Braces, CheckCircle2, Download, FlaskConical, History, Loader2, MoreHorizontal, PanelLeftClose, PanelLeftOpen,
+  PanelRightClose, PanelRightOpen, Pause, Play, Rocket, Upload, Users, Workflow,
 } from "lucide-react";
+import { usePanelRef } from "react-resizable-panels";
 import { BlockLibrary } from "@/components/automations/block-library";
 import { ConfigPanel, IssueList, type AutomationSettings, type BuilderOptions } from "@/components/automations/config-panel";
 import { FlowCanvas } from "@/components/automations/flow-canvas";
 import { outLabel } from "@/components/automations/flow-node";
+import { Choice } from "@/components/automations/pickers";
 import { useDashboardActionToken } from "@/components/layout/dashboard-action-token";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { blockDef, flowSchema, layoutFlow, newNode, sameFlow, validateFlow, type BlockType, type Flow } from "@/lib/automations/schema";
@@ -38,6 +42,7 @@ type SaveState = "saved" | "dirty" | "saving" | "error" | "conflict";
 type Tab = "visual" | "json";
 
 const backupKey = (id: string) => `automation-draft:${id}`;
+const PANES_KEY = "automation-studio:panes";
 const fmt = (iso: string) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 export function AutomationStudio({ initial, options, me }: { initial: StudioInitial; options: BuilderOptions; me: { email: string; first_name: string | null } }) {
@@ -58,6 +63,33 @@ export function AutomationStudio({ initial, options, me }: { initial: StudioInit
   const latest = useRef(flow);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const importRef = useRef<HTMLInputElement>(null);
+  const libRef = usePanelRef();
+  const cfgRef = usePanelRef();
+  const [libOpen, setLibOpen] = useState(true);
+  const [cfgOpen, setCfgOpen] = useState(true);
+  // The starting layout depends on the screen, so the panel group mounts on the client:
+  // side columns closed on small screens, otherwise as the person last left them.
+  const [panes, setPanes] = useState<{ lib: boolean; cfg: boolean; narrow: boolean } | null>(null);
+  useEffect(() => {
+    let saved: { lib?: boolean; cfg?: boolean } = {};
+    try { saved = JSON.parse(localStorage.getItem(PANES_KEY) ?? "{}"); } catch { /* storage unavailable */ }
+    const narrow = window.innerWidth < 1024;
+    const start = { lib: !narrow && saved.lib !== false, cfg: !narrow && saved.cfg !== false, narrow };
+    setLibOpen(start.lib);
+    setCfgOpen(start.cfg);
+    setPanes(start);
+  }, []);
+
+  useEffect(() => {
+    if (!panes || panes.narrow) return;
+    try { localStorage.setItem(PANES_KEY, JSON.stringify({ lib: libOpen, cfg: cfgOpen })); } catch { /* storage unavailable */ }
+  }, [panes, libOpen, cfgOpen]);
+
+  const togglePane = (ref: typeof libRef) => {
+    const p = ref.current;
+    if (!p) return;
+    if (p.isCollapsed()) p.expand(); else p.collapse();
+  };
 
   const templates = useMemo(() => Object.fromEntries(options.templates.map((t) => [t.id, t.name])), [options.templates]);
   const { issues } = useMemo(() => validateFlow(flow), [flow]);
@@ -210,17 +242,20 @@ export function AutomationStudio({ initial, options, me }: { initial: StudioInit
 
   return (
     <div className="-mx-4 -mb-28 -mt-6 flex h-[calc(100dvh-65px)] flex-col border-t bg-background sm:-mx-6 lg:-mx-8 lg:-mb-6">
-      <header className="flex flex-wrap items-center gap-3 border-b px-4 py-2.5">
-        <Button asChild variant="ghost" size="icon"><Link href="/dashboard/automations" aria-label="All automations"><ArrowLeft className="h-4 w-4" /></Link></Button>
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">
-            Automations · {meta.publishedVersion ? `Live: version ${meta.publishedVersion}${changed ? " · draft has unpublished changes" : ""}` : "Not published yet"}
+      <header className="flex items-center gap-2 border-b py-2 pl-2 pr-0 sm:pl-3">
+        <Button asChild variant="ghost" size="icon" className="shrink-0"><Link href="/dashboard/automations" aria-label="All automations"><ArrowLeft className="h-4 w-4" /></Link></Button>
+        <div className="min-w-[7rem] max-w-[22rem] shrink">
+          <p className="truncate text-xs text-muted-foreground" title={meta.publishedVersion && changed ? "The draft has changes that aren't published yet" : undefined}>
+            Automations · {meta.publishedVersion ? `Live: version ${meta.publishedVersion}${changed ? " · unpublished changes" : ""}` : "Not published yet"}
             {meta.status === "paused" ? " · Paused" : ""}
           </p>
-          <p className="truncate font-semibold">{flow.name || "Untitled automation"}</p>
+          <p className="truncate font-semibold" title={flow.name}>{flow.name || "Untitled automation"}</p>
         </div>
-        <span className={cn("rounded-full border px-2.5 py-1 text-xs", save === "error" || save === "conflict" ? "border-destructive/40 text-destructive" : "text-muted-foreground")} aria-live="polite">{status}</span>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        {/* One row always: when the actions don't fit, this strip scrolls sideways. */}
+        <div className="sidebar-scroll flex min-w-0 flex-1 items-center overflow-x-auto py-0.5 pr-3"
+          onWheel={(e) => { const el = e.currentTarget; if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY; }}>
+        <span className={cn("shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs", save === "error" || save === "conflict" ? "border-destructive/40 text-destructive" : "text-muted-foreground")} aria-live="polite">{status}</span>
+        <div className="ml-auto flex shrink-0 items-center gap-2 pl-2 [&>*]:shrink-0">
           <Popover>
             <PopoverTrigger asChild>
               <Button variant="outline" size="sm">
@@ -251,7 +286,8 @@ export function AutomationStudio({ initial, options, me }: { initial: StudioInit
               <DropdownMenuItem onClick={() => void archive()} className="text-destructive"><Archive className="h-4 w-4" /> Archive</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button size="sm" className="bg-[#1f1a14] text-[#f3e6cf] hover:bg-[#1f1a14]/90" onClick={() => setPanel("publish")}><Rocket className="h-4 w-4" /> Publish</Button>
+          <Button size="sm" className="bg-[#1f1a14] text-[#f3e6cf] hover:bg-[#1f1a14]/90 dark:bg-[#f3e6cf] dark:text-[#1f1a14] dark:hover:bg-[#f3e6cf]/90" onClick={() => setPanel("publish")}><Rocket className="h-4 w-4" /> Publish</Button>
+        </div>
         </div>
       </header>
 
@@ -273,17 +309,34 @@ export function AutomationStudio({ initial, options, me }: { initial: StudioInit
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)_320px]">
-        <aside className="hidden min-h-0 border-r lg:block"><BlockLibrary onAdd={(t) => addBlock(t)} /></aside>
-        <section className="relative min-h-[420px]">
-          <div className="absolute left-3 top-3 z-10 flex gap-1 rounded-lg border bg-background p-1 shadow-sm" role="tablist" aria-label="Editor">
-            {([["visual", "Visual builder", Workflow], ["json", "JSON", Braces]] as const).map(([id, label, Icon]) => (
-              <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-                className={cn("flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium", tab === id ? "bg-muted" : "text-muted-foreground hover:text-foreground")}>
-                <Icon className="h-3.5 w-3.5" /> {label}
-              </button>
-            ))}
+      {!panes ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading canvas…</div>
+      ) : (
+      <ResizablePanelGroup className="min-h-0 flex-1">
+        <ResizablePanel id="library" panelRef={libRef} defaultSize={panes.lib ? 240 : 0} minSize={180} maxSize={420} collapsible collapsedSize={0}
+          onResize={(s) => setLibOpen(s.inPixels > 0)} className="min-h-0">
+          <aside className="h-full min-h-0" aria-label="Block library"><BlockLibrary onAdd={(t) => addBlock(t)} /></aside>
+        </ResizablePanel>
+        <ResizableHandle withHandle />
+        <ResizablePanel id="canvas" minSize={panes.narrow ? 120 : 300} className="relative min-h-0">
+          <div className="absolute left-3 top-3 z-10 flex items-center gap-2">
+            <Button variant="outline" size="icon" className="h-8 w-8 bg-background shadow-sm" onClick={() => togglePane(libRef)}
+              aria-label={libOpen ? "Hide block library" : "Show block library"} title={libOpen ? "Hide block library" : "Show block library"}>
+              {libOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
+            </Button>
+            <div className="flex gap-1 rounded-lg border bg-background p-1 shadow-sm" role="tablist" aria-label="Editor">
+              {([["visual", "Visual builder", Workflow], ["json", "JSON", Braces]] as const).map(([id, label, Icon]) => (
+                <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+                  className={cn("flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium", tab === id ? "bg-muted" : "text-muted-foreground hover:text-foreground")}>
+                  <Icon className="h-3.5 w-3.5" /> {label}
+                </button>
+              ))}
+            </div>
           </div>
+          <Button variant="outline" size="icon" className="absolute right-3 top-3 z-10 h-8 w-8 bg-background shadow-sm" onClick={() => togglePane(cfgRef)}
+            aria-label={cfgOpen ? "Hide settings panel" : "Show settings panel"} title={cfgOpen ? "Hide settings panel" : "Show settings panel"}>
+            {cfgOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
+          </Button>
           {tab === "visual" ? (
             <ReactFlowProvider>
               <FlowCanvas flow={flow} issues={issues} selected={selected} focus={focus} path={path} templates={templates}
@@ -292,11 +345,16 @@ export function AutomationStudio({ initial, options, me }: { initial: StudioInit
           ) : (
             <JsonEditor key={JSON.stringify(flow).length} flow={flow} onApply={(f) => { change(() => f); setTab("visual"); }} />
           )}
-        </section>
-        <aside className="min-h-0 overflow-y-auto border-l">
-          <ConfigPanel flow={flow} selected={selectedNode} issues={issues} options={options} settings={settings} onChange={change} onSelect={setSelected} onSettings={changeSettings} />
-        </aside>
-      </div>
+        </ResizablePanel>
+        <ResizableHandle withHandle />
+        <ResizablePanel id="config" panelRef={cfgRef} defaultSize={panes.cfg ? 320 : 0} minSize={260} maxSize={560} collapsible collapsedSize={0}
+          onResize={(s) => setCfgOpen(s.inPixels > 0)} className="min-h-0">
+          <aside className="sidebar-scroll h-full min-h-0 overflow-y-auto" aria-label="Settings">
+            <ConfigPanel flow={flow} selected={selectedNode} issues={issues} options={options} settings={settings} onChange={change} onSelect={setSelected} onSettings={changeSettings} />
+          </aside>
+        </ResizablePanel>
+      </ResizablePanelGroup>
+      )}
 
       <TestDialog open={panel === "test"} onOpenChange={(o) => setPanel(o ? "test" : null)} me={me} saved={save === "saved"} api={api} token={token} flow={flow}
         onShowPath={(r) => { setRun(r); setPanel(null); }} />
@@ -421,7 +479,7 @@ function RunsSheet({ open, onOpenChange, api, token, flow, onShowPath }: {
         <SheetHeader className="border-b px-5 py-4 text-left">
           <SheetTitle className="flex items-center gap-2"><Users className="h-4 w-4" /> People in this automation</SheetTitle>
           <SheetDescription>Everyone who entered, newest first, and every step they took.</SheetDescription>
-          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={tests} onChange={(e) => setTests(e.target.checked)} /> Include test runs</label>
+          <label className="flex items-center gap-2 text-xs"><Checkbox checked={tests} onCheckedChange={(v) => setTests(v === true)} /> Include test runs</label>
         </SheetHeader>
         <div className="flex-1 space-y-2 overflow-y-auto p-3">
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
@@ -526,19 +584,19 @@ function PublishDialog({ open, onOpenChange, api, token, saved, errors, onPublis
             {preview.warnings?.length ? <p className="text-xs text-amber-600">{preview.warnings.length} warning{preview.warnings.length === 1 ? "" : "s"} (not blocking).</p> : null}
           </div>
         ) : null}
-        <label className="space-y-1.5 text-sm font-medium">
-          Who enters
-          <select className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-            <option value={0}>Only people who trigger it from now on</option>
-            <option value={1}>Also people from the last 24 hours</option>
-            <option value={7}>Also people from the last 7 days</option>
-            <option value={30}>Also people from the last 30 days</option>
-          </select>
-        </label>
+        <div className="space-y-1.5 text-sm font-medium">
+          <span>Who enters</span>
+          <Choice ariaLabel="Who enters" value={String(days)} onChange={(v) => setDays(Number(v))} options={[
+            { value: "0", label: "Only people who trigger it from now on" },
+            { value: "1", label: "Also people from the last 24 hours" },
+            { value: "7", label: "Also people from the last 7 days" },
+            { value: "30", label: "Also people from the last 30 days" },
+          ]} />
+        </div>
         <label className="space-y-1.5 text-sm font-medium">Note (optional)<Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="What changed" /></label>
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>
-          <Button disabled={busy || !saved || errors > 0} className="bg-[#1f1a14] text-[#f3e6cf] hover:bg-[#1f1a14]/90" onClick={async () => {
+          <Button disabled={busy || !saved || errors > 0} className="bg-[#1f1a14] text-[#f3e6cf] hover:bg-[#1f1a14]/90 dark:bg-[#f3e6cf] dark:text-[#1f1a14] dark:hover:bg-[#f3e6cf]/90" onClick={async () => {
             setBusy(true); setError(null);
             try {
               const r = await api("/publish", { method: "POST", body: JSON.stringify({ note, backfillDays: days, actionToken: token }) });

@@ -235,6 +235,7 @@
 }
 .sidebar-scroll::-webkit-scrollbar {
   width: 6px;
+  height: 6px; /* also used by horizontally scrolling toolbars */
 }
 .sidebar-scroll::-webkit-scrollbar-track {
   background: transparent;
