@@ -3,8 +3,9 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  CalendarClock, CalendarDays, Columns3, LayoutGrid, Send, Save, Table as TableIcon,
+  CalendarClock, CalendarDays, Columns3, LayoutGrid, Plus, Send, Save, Table as TableIcon,
 } from "lucide-react";
+import { AddEmailDialog, StepEmailModal } from "@/components/experiences/step-email-modal";
 import { useDashboardActionToken } from "@/components/layout/dashboard-action-token";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -109,6 +110,9 @@ export function ExperienceSchedule({ experienceId, rows }: { experienceId: strin
   const [error, setError] = useState<string | null>(null);
   const [confirmSend, setConfirmSend] = useState<ScheduleRow | null>(null);
   const [view, setView] = useState<View>("table");
+  const [openStep, setOpenStep] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const steps = useMemo(() => rollUpToSteps(rows), [rows]);
   const nextSendAt = useMemo(
@@ -174,6 +178,7 @@ export function ExperienceSchedule({ experienceId, rows }: { experienceId: strin
             <span>Select all emails</span>
           </label>
         ) : null}
+        <Button size="sm" variant="outline" onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> Add email</Button>
         <div className="inline-flex rounded-md border bg-card p-0.5">
           {VIEWS.map((v) => (
             <button
@@ -195,12 +200,12 @@ export function ExperienceSchedule({ experienceId, rows }: { experienceId: strin
 
       {view !== "table" ? (
         <div className="px-4 pb-4">
-          {view === "cards" ? <CardsView steps={steps} selection={selection} /> : null}
-          {view === "kanban" ? <KanbanView steps={steps} selection={selection} /> : null}
-          {view === "calendar" ? <CalendarView steps={steps} selection={selection} nextSendAt={nextSendAt} /> : null}
+          {view === "cards" ? <CardsView steps={steps} selection={selection} onOpen={setOpenStep} /> : null}
+          {view === "kanban" ? <KanbanView steps={steps} selection={selection} onOpen={setOpenStep} /> : null}
+          {view === "calendar" ? <CalendarView steps={steps} selection={selection} nextSendAt={nextSendAt} onOpen={setOpenStep} /> : null}
           <p className="mt-3 text-xs text-muted-foreground">
-            Summarised by email. Tick emails to pause, resend or move them together; switch to Table to reschedule or send
-            to one person.
+            Summarised by email. Click an email to preview, edit or reschedule it; tick emails to pause, resend or move them
+            together; switch to Table to reschedule or send to one person.
           </p>
         </div>
       ) : (
@@ -222,7 +227,12 @@ export function ExperienceSchedule({ experienceId, rows }: { experienceId: strin
             return (
               <TableRow key={e.id}>
                 <TableCell className="whitespace-nowrap">{e.step_number}</TableCell>
-                <TableCell className="max-w-[16rem] truncate text-muted-foreground">{e.label ?? `Step ${e.step_number}`}</TableCell>
+                <TableCell className="max-w-[16rem] text-muted-foreground">
+                  <button type="button" onClick={() => setOpenStep(e.step_number)} title="Preview this email"
+                    className="block max-w-full truncate text-left underline-offset-2 hover:text-[#8a6d33] hover:underline dark:hover:text-[#e2ca9a]">
+                    {e.label ?? `Step ${e.step_number}`}
+                  </button>
+                </TableCell>
                 <TableCell>{e.email ?? "—"}</TableCell>
                 <TableCell className="whitespace-nowrap">{fmt(e.scheduled_at)}</TableCell>
                 <TableCell className="capitalize">{e.status}{e.error_message ? ` — ${e.error_message}` : ""}</TableCell>
@@ -249,6 +259,21 @@ export function ExperienceSchedule({ experienceId, rows }: { experienceId: strin
       </Table>
       )}
       {error ? <p className="px-4 py-2 text-sm text-destructive">{error}</p> : null}
+      {notice ? <p className="px-4 py-2 text-sm text-[#8a6d33] dark:text-[#e2ca9a]">{notice}</p> : null}
+
+      <StepEmailModal
+        experienceId={experienceId}
+        stepNumber={openStep}
+        onClose={() => setOpenStep(null)}
+        onChanged={() => router.refresh()}
+        onAddEmail={() => setAdding(true)}
+      />
+      <AddEmailDialog
+        experienceId={experienceId}
+        open={adding}
+        onOpenChange={setAdding}
+        onAdded={(m) => { setNotice(m); setOpenStep(null); router.refresh(); }}
+      />
 
       {/* Reschedule dialog */}
       <Dialog open={Boolean(editing)} onOpenChange={(v) => !busyId && !v && setEditing(null)}>

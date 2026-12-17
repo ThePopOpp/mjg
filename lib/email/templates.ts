@@ -432,6 +432,15 @@ export function renderTemplate(template: string, data: Record<string, string>) {
   return template.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_match, key: string) => data[key] ?? "");
 }
 
+/** Subject + HTML of a template filled with sample data, for previews (nothing is sent). */
+export function renderTemplatePreview(
+  template: { subject: string; html_body: string },
+  sample: { first_name?: string; email?: string } = {},
+) {
+  const data = buildMergeData({ email: sample.email ?? "friend@example.com", first_name: sample.first_name ?? "Friend", full_name: sample.first_name ?? "Friend" });
+  return { subject: renderTemplate(template.subject, data), html: renderTemplate(template.html_body, data) };
+}
+
 function buildMergeData(recipient: EmailRecipient) {
   const firstName = recipient.first_name ?? "";
   const lastName = recipient.last_name ?? "";

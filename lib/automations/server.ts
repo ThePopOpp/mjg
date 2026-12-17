@@ -161,7 +161,32 @@ export async function listRuns(id: string, opts: { limit?: number; includeTests?
   if (!opts.includeTests) q = q.eq("is_test", false);
   const { data, error } = await q;
   if (error) throw error;
-  return (data ?? []).map((r: any) => ({ ...r, steps: (r.automation_run_steps ?? []).sort((x: any, y: any) => x.seq - y.seq), automation_run_steps: undefined }));
+  const runs = (data ?? []).map((r: any) => ({ ...r, steps: (r.automation_run_steps ?? []).sort((x: any, y: any) => x.seq - y.seq), automation_run_steps: undefined }));
+
+  // Opens / clicks / bounces for each sent email, from the Resend webhook (email_events, by message id).
+  const ids = [...new Set(runs.flatMap((r: any) => r.steps.map((st: any) => st.data?.message_id).filter(Boolean)))] as string[];
+  if (ids.length) {
+    const { data: events } = await db().from("email_events").select("message_id,type,created_at,payload").in("message_id", ids).in("type", ["email.delivered", "email.opened", "email.clicked", "email.bounced", "email.complained"]).order("created_at");
+    const byMsg = new Map<string, any>();
+    for (const e of (events ?? []) as any[]) {
+      const t = byMsg.get(e.message_id) ?? { delivered_at: null, opened_at: null, opens: 0, clicked_at: null, clicks: 0, links: [] as string[], bounced: false, complained: false };
+      if (e.type === "email.delivered") t.delivered_at ??= e.created_at;
+      if (e.type === "email.opened") { t.opened_at ??= e.created_at; t.opens++; }
+      if (e.type === "email.clicked") {
+        t.clicked_at ??= e.created_at; t.clicks++;
+        const link = e.payload?.data?.click?.link;
+        if (link && !t.links.includes(link)) t.links.push(link);
+      }
+      if (e.type === "email.bounced") t.bounced = true;
+      if (e.type === "email.complained") t.complained = true;
+      byMsg.set(e.message_id, t);
+    }
+    for (const r of runs as any[]) for (const st of r.steps) {
+      const m = st.data?.message_id;
+      if (m) st.tracking = byMsg.get(m) ?? null;
+    }
+  }
+  return runs;
 }
 
 export async function cancelRun(automationId: string, runId: string) {

@@ -36,7 +36,24 @@ export type StudioInitial = {
   versions: { id: string; version: number; note: string | null; created_at: string }[];
 };
 
-type Step = { seq: number; node_id: string; node_type: string; output: string | null; data: Record<string, any>; created_at: string };
+type Tracking = { delivered_at: string | null; opened_at: string | null; opens: number; clicked_at: string | null; clicks: number; links: string[]; bounced: boolean; complained: boolean };
+type Step = { seq: number; node_id: string; node_type: string; output: string | null; data: Record<string, any>; created_at: string; tracking?: Tracking | null };
+
+/** Delivered / opened / clicked chips for a sent email (from the Resend webhook). */
+function TrackingChips({ t }: { t: Tracking | null | undefined }) {
+  if (t === undefined) return null;
+  const chip = "rounded px-1.5 py-px text-[10px] font-medium";
+  if (!t) return <span className={cn(chip, "ml-1 bg-muted text-muted-foreground")} title="No delivery events yet">no activity yet</span>;
+  return (
+    <span className="ml-1 inline-flex flex-wrap gap-1 align-middle">
+      {t.bounced ? <span className={cn(chip, "bg-destructive/15 text-destructive")}>Bounced</span> : null}
+      {t.complained ? <span className={cn(chip, "bg-destructive/15 text-destructive")}>Marked spam</span> : null}
+      {t.delivered_at && !t.bounced ? <span className={cn(chip, "bg-muted text-muted-foreground")} title={fmt(t.delivered_at)}>Delivered</span> : null}
+      {t.opened_at ? <span className={cn(chip, "bg-[#b88a4a]/15 text-[#8a6d33] dark:text-[#e2ca9a]")} title={`First opened ${fmt(t.opened_at)}`}>Opened{t.opens > 1 ? ` ×${t.opens}` : ""}</span> : null}
+      {t.clicked_at ? <span className={cn(chip, "bg-[#b88a4a] text-white")} title={`First clicked ${fmt(t.clicked_at)}${t.links.length ? `\n${t.links.join("\n")}` : ""}`}>Clicked{t.clicks > 1 ? ` ×${t.clicks}` : ""}</span> : null}
+    </span>
+  );
+}
 type Run = { id: string; subject: Record<string, any>; status: string; current_node: string | null; resume_at: string | null; is_test: boolean; error: string | null; started_at: string; steps: Step[] };
 type SaveState = "saved" | "dirty" | "saving" | "error" | "conflict";
 type Tab = "visual" | "json";
@@ -412,6 +429,8 @@ function StepList({ run, flow }: { run: Run; flow: Flow }) {
           <li key={s.seq} className="text-xs">
             <span className="font-medium">{name}</span> → <span className={cn(s.output === "failed" || s.output === "error" ? "text-destructive" : s.output === "skipped" || s.output === "blocked" || s.output === "held" ? "text-amber-600" : "")}>{out ?? "…"}</span>
             {detail ? <span className="text-muted-foreground"> · {String(detail)}</span> : null}
+            {s.data?.message_id && !run.is_test ? <TrackingChips t={s.tracking} /> : null}
+            {s.tracking?.links.length ? <span className="block truncate pl-3 text-[11px] text-muted-foreground">Clicked: {s.tracking.links.join(", ")}</span> : null}
           </li>
         );
       })}

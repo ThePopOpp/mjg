@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { AlertTriangle, CalendarDays, Columns3, LayoutGrid, Table as TableIcon } from "lucide-react";
+import { AlertTriangle, CalendarDays, Columns3, LayoutGrid, Plus, Table as TableIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatCarousel } from "@/components/experiences/stat-carousel";
+import { AddEmailDialog, StepEmailModal } from "@/components/experiences/step-email-modal";
 import {
   CalendarView, CardsView, KanbanView, ScheduleTable, fmt, relative,
 } from "@/components/experiences/automation-views";
@@ -41,6 +42,9 @@ export function AutomationStatusView({
   // Changing group must not carry a stale selection onto a different sequence.
   const groupId = status?.group.id ?? null;
   useEffect(() => { selection.clear(); }, [groupId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [openStep, setOpenStep] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   return (
     <div className="space-y-6">
@@ -181,10 +185,12 @@ export function AutomationStatusView({
               <div>
                 <CardTitle className="text-base">Email schedule</CardTitle>
                 <p className="text-sm text-muted-foreground">
-                  All times Arizona (Phoenix). Tick emails to pause, resend or move them.
+                  All times Arizona (Phoenix). Click an email to preview or change it; tick emails to pause, resend or move them.
                 </p>
+                {notice ? <p className="mt-1 text-sm text-[#8a6d33] dark:text-[#e2ca9a]">{notice}</p> : null}
               </div>
               <div className="flex shrink-0 items-center gap-3">
+                <Button size="sm" variant="outline" onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> Add email</Button>
                 {status.steps.length ? (
                   <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
                     <SelectAllCheckbox steps={status.steps} selection={selection} />
@@ -216,16 +222,30 @@ export function AutomationStatusView({
                   This group has no email sequence configured.
                 </p>
               ) : view === "table" ? (
-                <ScheduleTable steps={status.steps} selection={selection} />
+                <ScheduleTable steps={status.steps} selection={selection} onOpen={setOpenStep} />
               ) : view === "cards" ? (
-                <CardsView steps={status.steps} selection={selection} />
+                <CardsView steps={status.steps} selection={selection} onOpen={setOpenStep} />
               ) : view === "kanban" ? (
-                <KanbanView steps={status.steps} selection={selection} />
+                <KanbanView steps={status.steps} selection={selection} onOpen={setOpenStep} />
               ) : (
-                <CalendarView steps={status.steps} selection={selection} nextSendAt={status.nextSendAt} />
+                <CalendarView steps={status.steps} selection={selection} onOpen={setOpenStep} nextSendAt={status.nextSendAt} />
               )}
             </CardContent>
           </Card>
+
+          <StepEmailModal
+            experienceId={status.group.id}
+            stepNumber={openStep}
+            onClose={() => setOpenStep(null)}
+            onChanged={() => router.refresh()}
+            onAddEmail={() => setAdding(true)}
+          />
+          <AddEmailDialog
+            experienceId={status.group.id}
+            open={adding}
+            onOpenChange={setAdding}
+            onAdded={(m) => { setNotice(m); setOpenStep(null); router.refresh(); }}
+          />
 
           <ScheduleActionBar
             experienceId={status.group.id}

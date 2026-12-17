@@ -12,7 +12,19 @@ import { cn } from "@/lib/utils";
  * Every view takes the SAME selection object, so a tick made in the calendar is
  * still there after switching to the table. Selection is keyed by step number.
  */
-type WithSelection = { steps: AutomationStep[]; selection: Selection };
+type WithSelection = { steps: AutomationStep[]; selection: Selection; /** Open the email preview modal. */ onOpen?: (step: number) => void };
+
+/** The email's name; a button that opens the preview when the page supports it. */
+function EmailName({ s, onOpen, className }: { s: AutomationStep; onOpen?: (step: number) => void; className?: string }) {
+  const name = s.templateName ?? "(no template)";
+  if (!onOpen) return <p className={className}>{name}</p>;
+  return (
+    <button type="button" onClick={() => onOpen(s.stepNumber)} title="Preview this email"
+      className={cn(className, "block w-full text-left underline-offset-2 hover:text-[#8a6d33] hover:underline focus-visible:underline dark:hover:text-[#e2ca9a]")}>
+      {name}
+    </button>
+  );
+}
 
 // Experiences are anchored to Arizona time and Arizona has no DST, so every date renders in
 // that zone rather than the viewer's local time.
@@ -84,7 +96,7 @@ export function StatusBadge({ step }: { step: AutomationStep }) {
 
 /* ─────────────────────────────── Table ─────────────────────────────── */
 
-export function ScheduleTable({ steps, selection }: WithSelection) {
+export function ScheduleTable({ steps, selection, onOpen }: WithSelection) {
   return (
     <div className="overflow-x-auto">
       <Table>
@@ -107,7 +119,7 @@ export function ScheduleTable({ steps, selection }: WithSelection) {
               <TableCell><StepCheckbox step={s} selection={selection} /></TableCell>
               <TableCell className="text-muted-foreground">{s.stepNumber}</TableCell>
               <TableCell>
-                <p className="font-medium">{s.templateName ?? "(no template)"}</p>
+                <EmailName s={s} onOpen={onOpen} className="font-medium" />
                 {s.subject ? <p className="max-w-md truncate text-xs text-muted-foreground">{s.subject}</p> : null}
                 {s.errors.length ? <p className="mt-1 text-xs text-destructive">{s.errors.join(" · ")}</p> : null}
               </TableCell>
@@ -126,7 +138,7 @@ export function ScheduleTable({ steps, selection }: WithSelection) {
 
 /* ─────────────────────────────── Cards ─────────────────────────────── */
 
-export function CardsView({ steps, selection }: WithSelection) {
+export function CardsView({ steps, selection, onOpen }: WithSelection) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {steps.map((s) => (
@@ -145,7 +157,7 @@ export function CardsView({ steps, selection }: WithSelection) {
             </span>
             <StatusBadge step={s} />
           </div>
-          <p className="font-medium leading-snug">{s.templateName ?? "(no template)"}</p>
+          <EmailName s={s} onOpen={onOpen} className="font-medium leading-snug" />
           {s.subject ? <p className="line-clamp-2 text-xs text-muted-foreground">{s.subject}</p> : null}
           <div className="mt-auto space-y-0.5 border-t pt-2 text-xs">
             <p className="font-medium">{fmt(s.waves > 1 ? s.firstSentAt : s.date)}</p>
@@ -164,7 +176,7 @@ export function CardsView({ steps, selection }: WithSelection) {
 
 /* ─────────────────────────────── Kanban ────────────────────────────── */
 
-export function KanbanView({ steps, selection }: WithSelection) {
+export function KanbanView({ steps, selection, onOpen }: WithSelection) {
   // Grouped by what you would act on rather than by raw status: what is done, what is
   // coming, and what needs a human (failed outright, or only some recipients received it).
   const columns = [
@@ -199,7 +211,7 @@ export function KanbanView({ steps, selection }: WithSelection) {
                   </span>
                   <span className="text-xs text-muted-foreground">{relative(s.date)}</span>
                 </div>
-                <p className="mt-1 text-sm font-medium leading-snug">{s.templateName ?? "(no template)"}</p>
+                <EmailName s={s} onOpen={onOpen} className="mt-1 text-sm font-medium leading-snug" />
                 <p className="mt-1 text-xs text-muted-foreground">{fmt(s.waves > 1 ? s.firstSentAt : s.date)}</p>
                 {s.waves > 1 ? (
                   <p className="text-xs text-muted-foreground">sent in {s.waves} batches</p>
@@ -222,7 +234,7 @@ export function KanbanView({ steps, selection }: WithSelection) {
 
 /* ────────────────────────────── Calendar ───────────────────────────── */
 
-export function CalendarView({ steps, selection, nextSendAt }: WithSelection & { nextSendAt: string | null }) {
+export function CalendarView({ steps, selection, nextSendAt, onOpen }: WithSelection & { nextSendAt: string | null }) {
   // Open on the month of the next send — the month someone actually wants to look at.
   const [cursor, setCursor] = useState(() => {
     const anchor = nextSendAt ?? new Date().toISOString();
@@ -292,28 +304,35 @@ export function CalendarView({ steps, selection, nextSendAt }: WithSelection & {
             >
               <div className="text-xs">{d.getUTCDate()}</div>
               <div className="mt-0.5 space-y-0.5">
-                {items.map((s) => (
-                  <button
-                    type="button"
-                    key={s.stepNumber}
-                    onClick={() => selection.toggle(s.stepNumber)}
-                    title={`${s.templateName ?? ""} — ${s.status} — ${fmt(s.date)}`}
-                    aria-pressed={selection.isSelected(s.stepNumber)}
-                    className={cn(
-                      "flex w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left text-[11px]",
-                      s.status === "sent"
-                        ? "bg-[#b88a4a]/20 text-[#8a6d33] dark:text-[#e2ca9a]"
-                        : s.status === "failed" || s.status === "partial"
-                          ? "bg-destructive/15 text-destructive"
-                          : "bg-muted text-muted-foreground",
-                      selection.isSelected(s.stepNumber) && "ring-2 ring-[#b88a4a]",
-                    )}
-                  >
-                    {/* The whole chip toggles, so the box is presentational here. */}
-                    <StepCheckbox step={s} selection={selection} className="h-3 w-3 pointer-events-none" />
-                    <span className="truncate">#{s.stepNumber} {shortName(s.templateName)}</span>
-                  </button>
-                ))}
+                {items.map((s) => {
+                  const tone = s.status === "sent"
+                    ? "bg-[#b88a4a]/20 text-[#8a6d33] dark:text-[#e2ca9a]"
+                    : s.status === "failed" || s.status === "partial"
+                      ? "bg-destructive/15 text-destructive"
+                      : "bg-muted text-muted-foreground";
+                  const label = `#${s.stepNumber} ${shortName(s.templateName)}`;
+                  const tip = `${s.templateName ?? ""} — ${s.status} — ${fmt(s.date)}`;
+                  // With a preview available the chip opens it and the box selects; otherwise the chip selects.
+                  return onOpen ? (
+                    <div key={s.stepNumber} className={cn("flex w-full items-center gap-1 rounded px-1 py-0.5 text-[11px]", tone, selection.isSelected(s.stepNumber) && "ring-2 ring-[#b88a4a]")}>
+                      <StepCheckbox step={s} selection={selection} className="h-3 w-3" />
+                      <button type="button" onClick={() => onOpen(s.stepNumber)} title={`Preview: ${tip}`} className="min-w-0 flex-1 truncate text-left hover:underline">{label}</button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      key={s.stepNumber}
+                      onClick={() => selection.toggle(s.stepNumber)}
+                      title={tip}
+                      aria-pressed={selection.isSelected(s.stepNumber)}
+                      className={cn("flex w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left text-[11px]", tone, selection.isSelected(s.stepNumber) && "ring-2 ring-[#b88a4a]")}
+                    >
+                      {/* The whole chip toggles, so the box is presentational here. */}
+                      <StepCheckbox step={s} selection={selection} className="h-3 w-3 pointer-events-none" />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           );
