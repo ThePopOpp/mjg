@@ -19,6 +19,8 @@ export type BuilderOptions = {
   tags: string[];
   formTypes: string[];
   offerKeys: string[];
+  /** Super Admins and Admins: the only addresses test runs can go to. */
+  staff: { email: string; first_name: string | null; name: string }[];
 };
 
 export type AutomationSettings = { enrollment: "once" | "every_time"; daily_cap: number; description: string | null };

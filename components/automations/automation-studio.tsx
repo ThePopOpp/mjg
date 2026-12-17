@@ -356,9 +356,10 @@ export function AutomationStudio({ initial, options, me }: { initial: StudioInit
       </ResizablePanelGroup>
       )}
 
-      <TestDialog open={panel === "test"} onOpenChange={(o) => setPanel(o ? "test" : null)} me={me} saved={save === "saved"} api={api} token={token} flow={flow}
+      <TestDialog open={panel === "test"} onOpenChange={(o) => setPanel(o ? "test" : null)} me={me} staff={options.staff} saved={save === "saved"} api={api} token={token} flow={flow}
         onShowPath={(r) => { setRun(r); setPanel(null); }} />
       <RunsSheet open={panel === "runs"} onOpenChange={(o) => setPanel(o ? "runs" : null)} api={api} token={token} flow={flow}
+        me={me} staff={options.staff} live={Boolean(meta.publishedVersion) && meta.status === "active"}
         onShowPath={(r) => { setRun(r); setPanel(null); }} />
       <VersionsSheet open={panel === "versions"} onOpenChange={(o) => setPanel(o ? "versions" : null)} versions={meta.versions} live={meta.publishedVersion}
         onRollback={async (versionId) => {
@@ -418,11 +419,24 @@ function StepList({ run, flow }: { run: Run; flow: Flow }) {
   );
 }
 
-function TestDialog({ open, onOpenChange, me, saved, api, token, flow, onShowPath }: {
-  open: boolean; onOpenChange: (o: boolean) => void; me: { email: string; first_name: string | null }; saved: boolean;
+type Staff = BuilderOptions["staff"];
+
+/** Staff list with the signed-in person first, labelled "Me". */
+function staffOptions(me: { email: string; first_name: string | null }, staff: Staff) {
+  const mine = me.email.toLowerCase();
+  const rest = staff.filter((s) => s.email !== mine);
+  return [
+    { value: mine, label: `Me (${me.email})` },
+    ...rest.map((s) => ({ value: s.email, label: `${s.name || s.email} (${s.email})` })),
+  ];
+}
+
+function TestDialog({ open, onOpenChange, me, staff, saved, api, token, flow, onShowPath }: {
+  open: boolean; onOpenChange: (o: boolean) => void; me: { email: string; first_name: string | null }; staff: Staff; saved: boolean;
   api: (p: string, i?: RequestInit) => Promise<any>; token: string; flow: Flow; onShowPath: (r: Run) => void;
 }) {
-  const [to, setTo] = useState(me.email);
+  const [to, setTo] = useState(me.email.toLowerCase());
+  const people = useMemo(() => staffOptions(me, staff), [me, staff]);
   const [firstName, setFirstName] = useState(me.first_name ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -437,7 +451,13 @@ function TestDialog({ open, onOpenChange, me, saved, api, token, flow, onShowPat
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1.5 text-sm font-medium">Send to (staff only)<Input type="email" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          <div className="space-y-1.5 text-sm font-medium">Send to (staff only)
+            <Choice ariaLabel="Send test to" value={to} options={people} onChange={(v) => {
+              setTo(v);
+              const s = v === me.email.toLowerCase() ? { first_name: me.first_name } : staff.find((x) => x.email === v);
+              if (s?.first_name) setFirstName(s.first_name);
+            }} />
+          </div>
           <label className="space-y-1.5 text-sm font-medium">First name to use<Input value={firstName} onChange={(e) => setFirstName(e.target.value)} /></label>
         </div>
         {!saved ? <p className="text-xs text-amber-600">Waiting for your latest changes to save…</p> : null}
@@ -462,8 +482,54 @@ function TestDialog({ open, onOpenChange, me, saved, api, token, flow, onShowPat
   );
 }
 
-function RunsSheet({ open, onOpenChange, api, token, flow, onShowPath }: {
-  open: boolean; onOpenChange: (o: boolean) => void; api: (p: string, i?: RequestInit) => Promise<any>; token: string; flow: Flow; onShowPath: (r: Run) => void;
+const OTHER = "__other__";
+
+function AddPerson({ me, staff, live, api, token, onAdded }: {
+  me: { email: string; first_name: string | null }; staff: Staff; live: boolean;
+  api: (p: string, i?: RequestInit) => Promise<any>; token: string; onAdded: () => Promise<void>;
+}) {
+  const people = useMemo(() => [...staffOptions(me, staff), { value: OTHER, label: "Someone else…" }], [me, staff]);
+  const [pick, setPick] = useState(me.email.toLowerCase());
+  const [email, setEmail] = useState("");
+  const [firstName, setFirstName] = useState(me.first_name ?? "");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const to = pick === OTHER ? email.trim() : pick;
+  return (
+    <div className="space-y-2 rounded-lg border bg-muted/40 p-3">
+      <p className="text-sm font-medium">Add a person</p>
+      <p className="text-xs text-muted-foreground">
+        {live ? "They start at the top of the live version, the same as someone the trigger found. Emails are real (no [Test] subject) and waits are real." : "Publish this automation (and make sure it isn't paused) to add people by hand. Use Test to try it on yourself first."}
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Choice ariaLabel="Person to add" value={pick} options={people} disabled={!live} onChange={(v) => {
+          setPick(v); setMsg(null);
+          const s = v === me.email.toLowerCase() ? { first_name: me.first_name } : staff.find((x) => x.email === v);
+          setFirstName(s?.first_name ?? "");
+        }} />
+        <Input aria-label="First name" placeholder="First name" value={firstName} disabled={!live} onChange={(e) => setFirstName(e.target.value)} />
+        {pick === OTHER ? <Input className="sm:col-span-2" type="email" aria-label="Email" placeholder="name@example.com" value={email} disabled={!live} onChange={(e) => setEmail(e.target.value)} /> : null}
+      </div>
+      <div className="flex items-center gap-2">
+        <Button size="sm" disabled={!live || busy || !/^\S+@\S+\.\S+$/.test(to)} onClick={async () => {
+          if (!window.confirm(`Add ${to} to this live automation? They will get the real emails and texts.`)) return;
+          setBusy(true); setMsg(null);
+          try {
+            await api("/enroll", { method: "POST", body: JSON.stringify({ email: to, first_name: firstName.trim() || undefined, actionToken: token }) });
+            setMsg({ ok: true, text: `Added ${to}.` });
+            await onAdded();
+          } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+          finally { setBusy(false); }
+        }}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Users className="h-4 w-4" />} Add</Button>
+        {msg ? <span className={cn("text-xs", msg.ok ? "text-muted-foreground" : "text-destructive")}>{msg.text}</span> : null}
+      </div>
+    </div>
+  );
+}
+
+function RunsSheet({ open, onOpenChange, api, token, flow, me, staff, live, onShowPath }: {
+  open: boolean; onOpenChange: (o: boolean) => void; api: (p: string, i?: RequestInit) => Promise<any>; token: string; flow: Flow;
+  me: { email: string; first_name: string | null }; staff: Staff; live: boolean; onShowPath: (r: Run) => void;
 }) {
   const [runs, setRuns] = useState<Run[] | null>(null);
   const [tests, setTests] = useState(false);
@@ -482,6 +548,7 @@ function RunsSheet({ open, onOpenChange, api, token, flow, onShowPath }: {
           <label className="flex items-center gap-2 text-xs"><Checkbox checked={tests} onCheckedChange={(v) => setTests(v === true)} /> Include test runs</label>
         </SheetHeader>
         <div className="flex-1 space-y-2 overflow-y-auto p-3">
+          <AddPerson me={me} staff={staff} live={live} api={api} token={token} onAdded={load} />
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
           {runs === null ? <p className="flex items-center gap-2 p-3 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</p> : null}
           {runs?.length === 0 ? <p className="p-6 text-center text-sm text-muted-foreground">Nobody has entered yet.</p> : null}

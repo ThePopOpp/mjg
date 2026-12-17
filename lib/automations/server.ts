@@ -198,11 +198,13 @@ export async function enrollPerson(id: string, person: { email: string; first_na
 
 /** Choices for the studio's pickers: existing templates (read-only), tags, form types and offer keys. */
 export async function builderOptions() {
-  const [templates, tags, forms, offers] = await Promise.all([
+  const [templates, tags, forms, offers, staff] = await Promise.all([
     db().from("email_templates").select("id,name,status").order("name"),
     db().from("tags").select("name").is("deleted_at", null).order("name"),
     db().from("form_submissions").select("form_type").order("created_at", { ascending: false }).limit(2000),
     db().from("steward_orders").select("offer_key").limit(2000),
+    // Test runs may only go to these addresses (see runTest).
+    db().from("profiles").select("email,first_name,last_name").in("role", ["super_admin", "admin"]).eq("status", "active").order("first_name"),
   ]);
   const distinct = (rows: any[] | null, key: string) => [...new Set((rows ?? []).map((r) => r[key]).filter(Boolean) as string[])].sort();
   return {
@@ -210,5 +212,9 @@ export async function builderOptions() {
     tags: distinct(tags.data, "name"),
     formTypes: distinct(forms.data, "form_type"),
     offerKeys: distinct(offers.data, "offer_key"),
+    staff: (staff.data ?? []).filter((p) => p.email).map((p) => ({
+      email: String(p.email).toLowerCase(), first_name: (p.first_name as string | null) ?? null,
+      name: [p.first_name, p.last_name].filter(Boolean).join(" ") || String(p.email),
+    })),
   };
 }
