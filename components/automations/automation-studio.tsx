@@ -1,0 +1,553 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { ReactFlowProvider } from "@xyflow/react";
+import {
+  AlertTriangle, ArrowLeft, Archive, Braces, CheckCircle2, Download, FlaskConical, History, Loader2, MoreHorizontal, Pause, Play, Rocket,
+  Upload, Users, Workflow,
+} from "lucide-react";
+import { BlockLibrary } from "@/components/automations/block-library";
+import { ConfigPanel, IssueList, type AutomationSettings, type BuilderOptions } from "@/components/automations/config-panel";
+import { FlowCanvas } from "@/components/automations/flow-canvas";
+import { outLabel } from "@/components/automations/flow-node";
+import { useDashboardActionToken } from "@/components/layout/dashboard-action-token";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Textarea } from "@/components/ui/textarea";
+import { blockDef, flowSchema, layoutFlow, newNode, sameFlow, validateFlow, type BlockType, type Flow } from "@/lib/automations/schema";
+import { cn } from "@/lib/utils";
+
+// The MJG Automation Canvas studio for one automation: block library, canvas and
+// settings. The draft saves itself a moment after each change (with a revision check,
+// and a copy in this browser until the save lands). Ported from Redial's Call Tree.
+
+export type StudioInitial = {
+  id: string; name: string; status: "draft" | "active" | "paused"; enrollment: "once" | "every_time"; daily_cap: number; description: string | null;
+  draft_rev: number; draft: Flow; published: unknown; publishedVersion: number | null; updated_at: string;
+  versions: { id: string; version: number; note: string | null; created_at: string }[];
+};
+
+type Step = { seq: number; node_id: string; node_type: string; output: string | null; data: Record<string, any>; created_at: string };
+type Run = { id: string; subject: Record<string, any>; status: string; current_node: string | null; resume_at: string | null; is_test: boolean; error: string | null; started_at: string; steps: Step[] };
+type SaveState = "saved" | "dirty" | "saving" | "error" | "conflict";
+type Tab = "visual" | "json";
+
+const backupKey = (id: string) => `automation-draft:${id}`;
+const fmt = (iso: string) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+export function AutomationStudio({ initial, options, me }: { initial: StudioInitial; options: BuilderOptions; me: { email: string; first_name: string | null } }) {
+  const token = useDashboardActionToken();
+  const [flow, setFlow] = useState<Flow>(initial.draft);
+  const [meta, setMeta] = useState({ status: initial.status, publishedVersion: initial.publishedVersion, published: initial.published, versions: initial.versions });
+  const [settings, setSettings] = useState<AutomationSettings>({ enrollment: initial.enrollment, daily_cap: initial.daily_cap, description: initial.description });
+  const [selected, setSelected] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("visual");
+  const [save, setSave] = useState<SaveState>("saved");
+  const [savedAt, setSavedAt] = useState(() => new Date(initial.updated_at));
+  const [notice, setNotice] = useState<string | null>(null);
+  const [restore, setRestore] = useState<Flow | null>(null);
+  const [panel, setPanel] = useState<null | "test" | "runs" | "versions" | "publish">(null);
+  const [run, setRun] = useState<Run | null>(null);
+  const rev = useRef(initial.draft_rev);
+  const latest = useRef(flow);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const importRef = useRef<HTMLInputElement>(null);
+
+  const templates = useMemo(() => Object.fromEntries(options.templates.map((t) => [t.id, t.name])), [options.templates]);
+  const { issues } = useMemo(() => validateFlow(flow), [flow]);
+  const errors = issues.filter((i) => i.level === "error").length;
+  const selectedNode = flow.nodes.find((n) => n.id === selected) ?? null;
+  const changed = meta.published ? !sameFlow(meta.published, flow) : true;
+  const path = useMemo(() => {
+    if (!run) return null;
+    const nodes = new Set(run.steps.map((s) => s.node_id));
+    const edges = new Set(run.steps.flatMap((s, i) => (s.output && run.steps[i + 1] ? [`${s.node_id}:${s.output}`] : [])));
+    return { nodes, edges };
+  }, [run]);
+
+  const api = useCallback(async (path: string, init: RequestInit = {}) => {
+    const res = await fetch(`/api/admin/automations/${initial.id}${path}`, {
+      ...init, headers: { "Content-Type": "application/json", "x-mjg-action-token": token, ...(init.headers ?? {}) },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 409) return { conflict: true, ...body };
+    if (!res.ok) throw new Error(body.error ?? "Something went wrong.");
+    return body;
+  }, [initial.id, token]);
+
+  const refreshMeta = useCallback(async () => {
+    const { automation } = await api("");
+    setMeta({ status: automation.status, publishedVersion: automation.publishedVersion, published: automation.published, versions: automation.versions });
+    return automation;
+  }, [api]);
+
+  // Unsaved work from an earlier visit, made on this same revision.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(backupKey(initial.id));
+      const b = raw ? (JSON.parse(raw) as { rev: number; flow: unknown }) : null;
+      const parsed = b && b.rev === initial.draft_rev ? flowSchema.safeParse(b.flow) : null;
+      if (parsed?.success && !sameFlow(parsed.data, initial.draft)) setRestore(parsed.data);
+      else if (raw) localStorage.removeItem(backupKey(initial.id));
+    } catch { /* storage unavailable */ }
+  }, [initial]);
+
+  const change = useCallback((update: (f: Flow) => Flow) => {
+    setFlow((f) => {
+      const next = update(f);
+      latest.current = next;
+      try { localStorage.setItem(backupKey(initial.id), JSON.stringify({ rev: rev.current, flow: next })); } catch { /* storage unavailable */ }
+      return next;
+    });
+    setSave((s) => (s === "conflict" ? s : "dirty"));
+  }, [initial.id]);
+
+  // Autosave a moment after the last change.
+  useEffect(() => {
+    if (save !== "dirty") return;
+    const t = window.setTimeout(() => { queue.current = queue.current.then(async () => {
+      setSave("saving");
+      const sent = latest.current;
+      try {
+        const r = await api("", { method: "PUT", body: JSON.stringify({ draft: sent, rev: rev.current, actionToken: token }) });
+        if (r.conflict) { setSave("conflict"); return; }
+        rev.current = r.rev;
+        setSavedAt(new Date());
+        if (latest.current === sent) {
+          try { localStorage.removeItem(backupKey(initial.id)); } catch { /* storage unavailable */ }
+          setSave("saved");
+        } else setSave("dirty");
+      } catch {
+        setSave("error");
+      }
+    }); }, 1200);
+    return () => window.clearTimeout(t);
+  }, [save, flow, initial.id, api, token]);
+
+  useEffect(() => {
+    if (save !== "error") return;
+    const t = window.setTimeout(() => setSave("dirty"), 5000);
+    return () => window.clearTimeout(t);
+  }, [save]);
+
+  // Automation settings (who can enter, daily limit, notes) save separately.
+  const settingsTimer = useRef<number | null>(null);
+  function changeSettings(patch: Partial<AutomationSettings>) {
+    setSettings((s) => {
+      const next = { ...s, ...patch };
+      if (settingsTimer.current) window.clearTimeout(settingsTimer.current);
+      settingsTimer.current = window.setTimeout(() => {
+        void api("", { method: "PATCH", body: JSON.stringify({ ...next, actionToken: token }) }).catch((e) => setNotice(e.message));
+      }, 800);
+      return next;
+    });
+  }
+
+  const addBlock = useCallback((type: BlockType, pos?: [number, number]) => {
+    if (blockDef(type).trigger) {
+      // One trigger per automation: a new trigger replaces the current one (keeping its link).
+      change((f) => ({
+        ...f,
+        nodes: f.nodes.map((n) => (n.id === f.start ? { ...n, type, label: "", config: structuredClone(blockDef(type).defaults), next: n.next.next ? { next: n.next.next } : {} } : n)),
+      }));
+      setSelected(flow.start);
+      setNotice(`Trigger changed to "${blockDef(type).label}".`);
+      return;
+    }
+    const below = flow.nodes.find((n) => n.id === selected) ?? flow.nodes[flow.nodes.length - 1];
+    const node = newNode(type, flow.nodes.map((n) => n.id), pos ?? [below.pos[0], below.pos[1] + 190]);
+    change((f) => ({ ...f, nodes: [...f.nodes, node] }));
+    setSelected(node.id);
+    if (!pos) setFocus(node.id);
+  }, [flow.nodes, flow.start, selected, change]);
+
+  function exportJson() {
+    const href = URL.createObjectURL(new Blob([JSON.stringify(flow, null, 2)], { type: "application/json" }));
+    const a = Object.assign(document.createElement("a"), { href, download: `${flow.name.replace(/[^\w-]+/g, "-").toLowerCase() || "automation"}.json` });
+    a.click();
+    URL.revokeObjectURL(href);
+  }
+
+  async function importJson(file: File | null) {
+    if (!file) return;
+    try {
+      const parsed = flowSchema.safeParse(JSON.parse(await file.text()));
+      if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "That file isn't an MJG automation.");
+      const data = parsed.data.nodes.every((n) => n.pos[0] === 0 && n.pos[1] === 0) ? layoutFlow(parsed.data) : parsed.data;
+      change(() => data);
+      setSelected(null);
+      setNotice(`Imported "${data.name}" into the draft. Nothing is live until you publish.`);
+    } catch (e) {
+      setNotice(`Couldn't import that file: ${(e as Error).message}`);
+    }
+    if (importRef.current) importRef.current.value = "";
+  }
+
+  async function setStatus(status: "active" | "paused") {
+    try {
+      await api("", { method: "PATCH", body: JSON.stringify({ status, actionToken: token }) });
+      await refreshMeta();
+      setNotice(status === "paused" ? "Paused. Nobody new enters, and people inside wait until you resume." : "Resumed.");
+    } catch (e) { setNotice((e as Error).message); }
+  }
+
+  async function archive() {
+    if (!window.confirm("Archive this automation? It stops for good and everyone inside is taken out.")) return;
+    try {
+      await api("", { method: "DELETE", body: JSON.stringify({ actionToken: token }) });
+      window.location.href = "/dashboard/automations";
+    } catch (e) { setNotice((e as Error).message); }
+  }
+
+  const status = save === "saving" ? "Saving…" : save === "dirty" ? "Unsaved changes" : save === "error" ? "Couldn't save. Retrying…"
+    : save === "conflict" ? "Someone else changed this automation" : `Saved · ${savedAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+
+  return (
+    <div className="-mx-4 -mb-28 -mt-6 flex h-[calc(100dvh-65px)] flex-col border-t bg-background sm:-mx-6 lg:-mx-8 lg:-mb-6">
+      <header className="flex flex-wrap items-center gap-3 border-b px-4 py-2.5">
+        <Button asChild variant="ghost" size="icon"><Link href="/dashboard/automations" aria-label="All automations"><ArrowLeft className="h-4 w-4" /></Link></Button>
+        <div className="min-w-0">
+          <p className="text-xs text-muted-foreground">
+            Automations · {meta.publishedVersion ? `Live: version ${meta.publishedVersion}${changed ? " · draft has unpublished changes" : ""}` : "Not published yet"}
+            {meta.status === "paused" ? " · Paused" : ""}
+          </p>
+          <p className="truncate font-semibold">{flow.name || "Untitled automation"}</p>
+        </div>
+        <span className={cn("rounded-full border px-2.5 py-1 text-xs", save === "error" || save === "conflict" ? "border-destructive/40 text-destructive" : "text-muted-foreground")} aria-live="polite">{status}</span>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" size="sm">
+                {issues.length ? <AlertTriangle className={cn("h-4 w-4", errors ? "text-destructive" : "text-amber-500")} /> : <CheckCircle2 className="h-4 w-4" />}
+                {issues.length ? `${issues.length} ${issues.length === 1 ? "issue" : "issues"}` : "No issues"}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-80">
+              {issues.length ? <div className="max-h-80 overflow-y-auto"><IssueList issues={issues} onSelect={setSelected} /></div> : <p className="text-sm text-muted-foreground">No problems found.</p>}
+            </PopoverContent>
+          </Popover>
+          <Button variant="outline" size="sm" onClick={() => setPanel("test")}><FlaskConical className="h-4 w-4" /> Test</Button>
+          <Button variant="outline" size="sm" onClick={() => setPanel("runs")}><Users className="h-4 w-4" /> People</Button>
+          <Button variant="outline" size="sm" onClick={() => setPanel("versions")}><History className="h-4 w-4" /> Versions</Button>
+          {meta.publishedVersion ? (
+            meta.status === "paused"
+              ? <Button variant="outline" size="sm" onClick={() => void setStatus("active")}><Play className="h-4 w-4" /> Resume</Button>
+              : <Button variant="outline" size="sm" onClick={() => void setStatus("paused")}><Pause className="h-4 w-4" /> Pause</Button>
+          ) : null}
+          <input ref={importRef} type="file" accept="application/json,.json" hidden onChange={(e) => void importJson(e.target.files?.[0] ?? null)} />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="More"><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => change((f) => layoutFlow(f))}><Workflow className="h-4 w-4" /> Tidy up layout</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => importRef.current?.click()}><Upload className="h-4 w-4" /> Import JSON</DropdownMenuItem>
+              <DropdownMenuItem onClick={exportJson}><Download className="h-4 w-4" /> Export JSON</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => void archive()} className="text-destructive"><Archive className="h-4 w-4" /> Archive</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button size="sm" className="bg-[#1f1a14] text-[#f3e6cf] hover:bg-[#1f1a14]/90" onClick={() => setPanel("publish")}><Rocket className="h-4 w-4" /> Publish</Button>
+        </div>
+      </header>
+
+      {(restore || notice || save === "conflict" || run) && (
+        <div className="flex flex-wrap items-center gap-3 border-b bg-muted/50 px-4 py-2 text-sm">
+          {save === "conflict" ? (
+            <><span>Someone else saved this automation while you were editing (maybe Claude or ChatGPT). Reload to see their version; your changes stay in this browser until you do.</span>
+              <Button size="sm" variant="outline" onClick={() => window.location.reload()}>Reload</Button></>
+          ) : restore ? (
+            <><span>You have unsaved changes from an earlier visit.</span>
+              <Button size="sm" onClick={() => { change(() => restore); setRestore(null); }}>Restore them</Button>
+              <Button size="sm" variant="ghost" onClick={() => { try { localStorage.removeItem(backupKey(initial.id)); } catch { /* storage unavailable */ } setRestore(null); }}>Discard</Button></>
+          ) : run ? (
+            <><span>Showing the path {run.is_test ? "of a test run" : `${run.subject.first_name || run.subject.email || "someone"} took`}.</span>
+              <Button size="sm" variant="ghost" onClick={() => setRun(null)}>Clear</Button></>
+          ) : (
+            <><span>{notice}</span><Button size="sm" variant="ghost" onClick={() => setNotice(null)}>Dismiss</Button></>
+          )}
+        </div>
+      )}
+
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)_320px]">
+        <aside className="hidden min-h-0 border-r lg:block"><BlockLibrary onAdd={(t) => addBlock(t)} /></aside>
+        <section className="relative min-h-[420px]">
+          <div className="absolute left-3 top-3 z-10 flex gap-1 rounded-lg border bg-background p-1 shadow-sm" role="tablist" aria-label="Editor">
+            {([["visual", "Visual builder", Workflow], ["json", "JSON", Braces]] as const).map(([id, label, Icon]) => (
+              <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+                className={cn("flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium", tab === id ? "bg-muted" : "text-muted-foreground hover:text-foreground")}>
+                <Icon className="h-3.5 w-3.5" /> {label}
+              </button>
+            ))}
+          </div>
+          {tab === "visual" ? (
+            <ReactFlowProvider>
+              <FlowCanvas flow={flow} issues={issues} selected={selected} focus={focus} path={path} templates={templates}
+                onSelect={setSelected} onChange={change} onDropBlock={(t, p) => addBlock(t, p)} />
+            </ReactFlowProvider>
+          ) : (
+            <JsonEditor key={JSON.stringify(flow).length} flow={flow} onApply={(f) => { change(() => f); setTab("visual"); }} />
+          )}
+        </section>
+        <aside className="min-h-0 overflow-y-auto border-l">
+          <ConfigPanel flow={flow} selected={selectedNode} issues={issues} options={options} settings={settings} onChange={change} onSelect={setSelected} onSettings={changeSettings} />
+        </aside>
+      </div>
+
+      <TestDialog open={panel === "test"} onOpenChange={(o) => setPanel(o ? "test" : null)} me={me} saved={save === "saved"} api={api} token={token} flow={flow}
+        onShowPath={(r) => { setRun(r); setPanel(null); }} />
+      <RunsSheet open={panel === "runs"} onOpenChange={(o) => setPanel(o ? "runs" : null)} api={api} token={token} flow={flow}
+        onShowPath={(r) => { setRun(r); setPanel(null); }} />
+      <VersionsSheet open={panel === "versions"} onOpenChange={(o) => setPanel(o ? "versions" : null)} versions={meta.versions} live={meta.publishedVersion}
+        onRollback={async (versionId) => {
+          await api("/rollback", { method: "POST", body: JSON.stringify({ versionId, actionToken: token }) });
+          const a = await refreshMeta();
+          rev.current = a.draft_rev;
+          setFlow(a.draft);
+          latest.current = a.draft;
+          setSave("saved");
+          setNotice("Rolled back. New people follow that version; people already inside keep theirs.");
+        }} />
+      <PublishDialog open={panel === "publish"} onOpenChange={(o) => setPanel(o ? "publish" : null)} api={api} token={token} saved={save === "saved"} errors={errors}
+        onPublished={async (v) => { await refreshMeta(); setNotice(`Published version ${v}. It's live.`); }} />
+    </div>
+  );
+}
+
+function JsonEditor({ flow, onApply }: { flow: Flow; onApply: (f: Flow) => void }) {
+  const [text, setText] = useState(() => JSON.stringify(flow, null, 2));
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="flex h-full flex-col gap-3 bg-muted/40 p-4 pt-16">
+      <Textarea spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} className="min-h-0 flex-1 resize-none bg-background font-mono text-xs" aria-label="Automation JSON" />
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="sm" onClick={() => {
+          try {
+            const parsed = flowSchema.safeParse(JSON.parse(text));
+            if (!parsed.success) throw new Error(parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+            setError(null);
+            onApply(parsed.data.nodes.every((n) => n.pos[0] === 0 && n.pos[1] === 0) ? layoutFlow(parsed.data) : parsed.data);
+          } catch (e) { setError((e as Error).message); }
+        }}>Apply JSON</Button>
+        <span className="text-xs text-muted-foreground">Paste an automation from Claude or ChatGPT here, or ask them to build it directly with the MJG connector.</span>
+        {error && <p className="w-full text-xs text-destructive">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
+function StepList({ run, flow }: { run: Run; flow: Flow }) {
+  const byId = new Map(flow.nodes.map((n) => [n.id, n]));
+  return (
+    <ol className="space-y-1">
+      {run.steps.map((s) => {
+        const n = byId.get(s.node_id);
+        const name = n ? n.label || blockDef(n.type).label : s.node_id;
+        const out = n && s.output ? outLabel(n, s.output) : s.output;
+        const detail = s.data?.reason || s.data?.error || (s.data?.until ? `until ${fmt(s.data.until)}` : "") || (s.data?.would_wait_until ? `(test: would wait until ${fmt(s.data.would_wait_until)})` : "") || (s.data?.not_sent ? `(test: not sent) “${s.data.text}”` : "") || (s.data?.not_applied ? "(test: not applied)" : "") || (s.data?.to ? `to ${s.data.to}` : "");
+        return (
+          <li key={s.seq} className="text-xs">
+            <span className="font-medium">{name}</span> → <span className={cn(s.output === "failed" || s.output === "error" ? "text-destructive" : s.output === "skipped" || s.output === "blocked" || s.output === "held" ? "text-amber-600" : "")}>{out ?? "…"}</span>
+            {detail ? <span className="text-muted-foreground"> · {String(detail)}</span> : null}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function TestDialog({ open, onOpenChange, me, saved, api, token, flow, onShowPath }: {
+  open: boolean; onOpenChange: (o: boolean) => void; me: { email: string; first_name: string | null }; saved: boolean;
+  api: (p: string, i?: RequestInit) => Promise<any>; token: string; flow: Flow; onShowPath: (r: Run) => void;
+}) {
+  const [to, setTo] = useState(me.email);
+  const [firstName, setFirstName] = useState(me.first_name ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<Run | null>(null);
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Test this automation</DialogTitle>
+          <DialogDescription>
+            Plays the current draft once, right now. Emails go to the address below with a [Test] subject. Waits are skipped, and texts and tags are shown here instead of being applied.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1.5 text-sm font-medium">Send to (staff only)<Input type="email" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          <label className="space-y-1.5 text-sm font-medium">First name to use<Input value={firstName} onChange={(e) => setFirstName(e.target.value)} /></label>
+        </div>
+        {!saved ? <p className="text-xs text-amber-600">Waiting for your latest changes to save…</p> : null}
+        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        {result ? (
+          <div className="space-y-2 rounded-md border bg-muted/40 p-3">
+            <p className="text-sm font-medium">Result: {result.status}</p>
+            <StepList run={result} flow={flow} />
+            <Button size="sm" variant="outline" onClick={() => onShowPath(result)}>Show on canvas</Button>
+          </div>
+        ) : null}
+        <DialogFooter>
+          <Button disabled={busy || !saved || !to} onClick={async () => {
+            setBusy(true); setError(null); setResult(null);
+            try { setResult((await api("/test", { method: "POST", body: JSON.stringify({ to, firstName, actionToken: token }) })).run); }
+            catch (e) { setError((e as Error).message); }
+            finally { setBusy(false); }
+          }}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FlaskConical className="h-4 w-4" />} Run test</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RunsSheet({ open, onOpenChange, api, token, flow, onShowPath }: {
+  open: boolean; onOpenChange: (o: boolean) => void; api: (p: string, i?: RequestInit) => Promise<any>; token: string; flow: Flow; onShowPath: (r: Run) => void;
+}) {
+  const [runs, setRuns] = useState<Run[] | null>(null);
+  const [tests, setTests] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setError(null);
+    try { setRuns((await api(`/runs${tests ? "?tests=1" : ""}`)).runs); } catch (e) { setError((e as Error).message); }
+  }, [api, tests]);
+  useEffect(() => { if (open) void load(); }, [open, load]);
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+        <SheetHeader className="border-b px-5 py-4 text-left">
+          <SheetTitle className="flex items-center gap-2"><Users className="h-4 w-4" /> People in this automation</SheetTitle>
+          <SheetDescription>Everyone who entered, newest first, and every step they took.</SheetDescription>
+          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={tests} onChange={(e) => setTests(e.target.checked)} /> Include test runs</label>
+        </SheetHeader>
+        <div className="flex-1 space-y-2 overflow-y-auto p-3">
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          {runs === null ? <p className="flex items-center gap-2 p-3 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</p> : null}
+          {runs?.length === 0 ? <p className="p-6 text-center text-sm text-muted-foreground">Nobody has entered yet.</p> : null}
+          {runs?.map((r) => (
+            <div key={r.id} className="space-y-2 rounded-lg border p-3">
+              <div className="flex items-center gap-2 text-sm">
+                <span className="font-medium">{[r.subject.first_name, r.subject.last_name].filter(Boolean).join(" ") || r.subject.email || "Unknown"}</span>
+                {r.is_test ? <span className="rounded bg-muted px-1.5 text-[10px]">Test</span> : null}
+                <span className="ml-auto text-xs text-muted-foreground">{fmt(r.started_at)}</span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {r.subject.email ?? ""} · <span className={cn(r.status === "failed" && "text-destructive")}>{r.status}{r.status === "waiting" && r.resume_at ? ` until ${fmt(r.resume_at)}` : ""}</span>
+                {r.error ? ` · ${r.error}` : ""}
+              </p>
+              <StepList run={r} flow={flow} />
+              <div className="flex gap-2">
+                <Button size="sm" variant="ghost" className="h-7" onClick={() => onShowPath(r)}>Show on canvas</Button>
+                {(r.status === "waiting" || r.status === "running") && !r.is_test ? (
+                  <Button size="sm" variant="ghost" className="h-7 text-destructive" onClick={async () => {
+                    if (!window.confirm("Take this person out of the automation?")) return;
+                    await api("/runs", { method: "POST", body: JSON.stringify({ runId: r.id, actionToken: token }) });
+                    await load();
+                  }}>Take out</Button>
+                ) : null}
+              </div>
+            </div>
+          ))}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function VersionsSheet({ open, onOpenChange, versions, live, onRollback }: {
+  open: boolean; onOpenChange: (o: boolean) => void; versions: StudioInitial["versions"]; live: number | null; onRollback: (id: string) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-md">
+        <SheetHeader className="border-b px-5 py-4 text-left">
+          <SheetTitle className="flex items-center gap-2"><History className="h-4 w-4" /> Published versions</SheetTitle>
+          <SheetDescription>Every publish is kept. Rolling back makes that version live and copies it into the draft.</SheetDescription>
+        </SheetHeader>
+        <div className="flex-1 space-y-2 overflow-y-auto p-3">
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          {!versions.length ? <p className="p-6 text-center text-sm text-muted-foreground">Not published yet.</p> : null}
+          {versions.map((v) => (
+            <div key={v.id} className={cn("rounded-lg border p-3", v.version === live && "border-[#b88a4a]")}>
+              <div className="flex items-center gap-2">
+                <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-semibold">v{v.version}</span>
+                {v.version === live ? <span className="rounded bg-[#b88a4a]/15 px-1.5 py-0.5 text-xs font-medium text-[#8a6430]">Live</span> : null}
+                <span className="ml-auto text-xs text-muted-foreground">{fmt(v.created_at)}</span>
+              </div>
+              {v.note ? <p className="mt-1 text-sm">{v.note}</p> : null}
+              {v.version !== live ? (
+                <Button size="sm" variant="outline" className="mt-2 h-7" disabled={busy === v.id} onClick={async () => {
+                  if (!window.confirm(`Make version ${v.version} live again?`)) return;
+                  setBusy(v.id); setError(null);
+                  try { await onRollback(v.id); onOpenChange(false); } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
+                }}>Roll back to this version</Button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function PublishDialog({ open, onOpenChange, api, token, saved, errors, onPublished }: {
+  open: boolean; onOpenChange: (o: boolean) => void; api: (p: string, i?: RequestInit) => Promise<any>; token: string; saved: boolean; errors: number;
+  onPublished: (version: number) => Promise<void>;
+}) {
+  const [days, setDays] = useState(0);
+  const [note, setNote] = useState("");
+  const [preview, setPreview] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open || !saved) return;
+    setPreview(null); setError(null);
+    api(`/publish?backfillDays=${days}`).then((r) => setPreview(r.preview)).catch((e) => setError(e.message));
+  }, [open, saved, days, api]);
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Publish{preview ? ` version ${preview.next_version}` : ""}</DialogTitle>
+          <DialogDescription>Publishing makes this draft live. Real people will receive these emails and texts.</DialogDescription>
+        </DialogHeader>
+        {errors ? <p className="text-sm text-destructive">Fix the {errors} error{errors === 1 ? "" : "s"} in Checks first.</p> : null}
+        {!saved ? <p className="text-xs text-amber-600">Waiting for your latest changes to save…</p> : null}
+        {preview ? (
+          <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-sm">
+            <p><span className="text-muted-foreground">Trigger:</span> {preview.trigger ?? "none"}</p>
+            <p><span className="text-muted-foreground">Blocks:</span> {preview.blocks}</p>
+            <p>{preview.note}</p>
+            {preview.warnings?.length ? <p className="text-xs text-amber-600">{preview.warnings.length} warning{preview.warnings.length === 1 ? "" : "s"} (not blocking).</p> : null}
+          </div>
+        ) : null}
+        <label className="space-y-1.5 text-sm font-medium">
+          Who enters
+          <select className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            <option value={0}>Only people who trigger it from now on</option>
+            <option value={1}>Also people from the last 24 hours</option>
+            <option value={7}>Also people from the last 7 days</option>
+            <option value={30}>Also people from the last 30 days</option>
+          </select>
+        </label>
+        <label className="space-y-1.5 text-sm font-medium">Note (optional)<Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="What changed" /></label>
+        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        <DialogFooter>
+          <Button disabled={busy || !saved || errors > 0} className="bg-[#1f1a14] text-[#f3e6cf] hover:bg-[#1f1a14]/90" onClick={async () => {
+            setBusy(true); setError(null);
+            try {
+              const r = await api("/publish", { method: "POST", body: JSON.stringify({ note, backfillDays: days, actionToken: token }) });
+              await onPublished(r.version);
+              onOpenChange(false);
+            } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+          }}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />} Publish</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

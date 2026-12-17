@@ -1,4 +1,5 @@
 import {
+  Workflow,
   BarChart3,
   BatteryCharging,
   BookMarked,
@@ -91,6 +92,7 @@ export const dashboardNav: NavEntry[] = [
   {
     kind: "group", label: "Communications", icon: MessagesSquare, items: [
       { href: "/dashboard/emails", label: "Emails", icon: MailCheck, permission: PERMISSIONS.MANAGE_SETTINGS },
+      { href: "/dashboard/automations", label: "Automations", icon: Workflow, permission: PERMISSIONS.MANAGE_AUTOMATIONS },
       { href: "/dashboard/direct-messages", label: "Direct Messages", icon: MessageSquareText },
       { href: "/dashboard/sms", label: "SMS", icon: MessageSquare, permission: PERMISSIONS.MANAGE_SETTINGS },
       { href: "/dashboard/dialer", label: "Dialer", icon: Phone, permission: PERMISSIONS.MANAGE_SETTINGS },

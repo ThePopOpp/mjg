@@ -18,6 +18,7 @@ export async function POST(request: Request) {
       status: body.status,
       isTest: typeof body.isTest === "boolean" ? body.isTest : undefined,
       actorUserId: actor.id,
+      versionSource: "dashboard",
     });
 
     return NextResponse.json({ ok: true, template });

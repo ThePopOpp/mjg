@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireUserManager } from "@/lib/user-management/auth";
 import { deleteEmailTemplate } from "@/lib/email/templates";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { recordTemplateVersion } from "@/lib/email/template-versions";
 
 const STATUSES = ["draft", "active", "archived"];
 
@@ -33,8 +34,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unknown action." }, { status: 400 });
     }
 
-    const { error } = await createSupabaseAdminClient().from("email_templates").update(patch).in("id", ids);
+    const { data: updated, error } = await createSupabaseAdminClient().from("email_templates").update(patch).in("id", ids).select("*");
     if (error) throw error;
+    const note = body.action === "archive" ? "Bulk archive" : "Bulk update";
+    for (const row of updated ?? []) await recordTemplateVersion(row, { source: "dashboard", note, actorId: actor.id });
     return NextResponse.json({ ok: true, count: ids.length });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Bulk action failed.";

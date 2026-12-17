@@ -105,7 +105,11 @@ export function adaptShepherdTool(tool: AgentTool): ToolDef {
     record: RECORDS[tool.name],
     run: async (args, ctx) => {
       if (draftOnly) await guardDraftOnly(tool.name, args ?? {});
-      return tool.execute(args, { actorId: ctx.actorId, actorEmail: ctx.actorEmail });
+      return tool.execute(args, {
+        actorId: ctx.actorId,
+        actorEmail: ctx.actorEmail,
+        source: ctx.via === "mcp" ? ctx.clientLabel || "AI connector" : "Shepherd",
+      });
     },
   };
 }

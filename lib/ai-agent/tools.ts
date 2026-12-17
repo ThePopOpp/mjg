@@ -50,6 +50,8 @@ const BLOG_STATUSES = ["draft", "scheduled", "published", "hidden", "archived", 
 export type AgentContext = {
   actorId: string;
   actorEmail: string;
+  /** Who is acting, for version history: "Claude", "ChatGPT", "Shepherd"… (default Shepherd). */
+  source?: string;
 };
 
 export type AgentTool = {
@@ -500,6 +502,7 @@ const createEmailTemplate: AgentTool = {
       name: args.name, subject: args.subject, htmlBody: args.htmlBody,
       preheader: args.preheader, textBody: args.textBody, category: args.category,
       status: args.status ?? "draft", actorUserId: ctx.actorId,
+      versionSource: ctx.source ?? "Shepherd",
     });
     return { id: tpl.id, name: tpl.name, status: tpl.status };
   },
@@ -507,7 +510,7 @@ const createEmailTemplate: AgentTool = {
 
 const updateEmailTemplate: AgentTool = {
   name: "update_email_template",
-  description: "Update an existing email template by id. Only pass the fields you want to change (name, subject, htmlBody, status, etc.).",
+  description: "Update an existing email template by id. Only pass the fields you want to change (name, subject, htmlBody, status, etc.). Saves go live immediately; every save is kept in version history (email_template_versions / email_template_restore_version to undo).",
   parameters: {
     type: "object",
     properties: {
@@ -539,6 +542,7 @@ const updateEmailTemplate: AgentTool = {
       category: args.category ?? existing.category ?? undefined,
       status: args.status ?? existing.status,
       actorUserId: ctx.actorId,
+      versionSource: ctx.source ?? "Shepherd",
     });
     return { id: tpl.id, name: tpl.name, status: tpl.status };
   },

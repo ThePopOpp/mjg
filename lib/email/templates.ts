@@ -1,6 +1,7 @@
 import { sendSmtpEmail } from "@/lib/email/smtp";
 import { DEFAULT_EMAIL_FIELDS, EMAIL_EVENT_KEYS, type EmailEventKey, eventKeyForJourneyStep } from "@/lib/email/constants";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { recordTemplateVersion } from "@/lib/email/template-versions";
 
 export { DEFAULT_EMAIL_FIELDS, EMAIL_EVENT_KEYS, eventKeyForJourneyStep };
 
@@ -54,6 +55,9 @@ export async function saveEmailTemplate(input: {
   status?: "draft" | "active" | "archived";
   isTest?: boolean;
   actorUserId?: string;
+  /** Version-history label: "dashboard", "Claude", "ChatGPT", "Shepherd", "restore"… */
+  versionSource?: string;
+  versionNote?: string;
 }) {
   if (!input.name || !input.subject || !input.htmlBody) {
     throw new Error("Template name, subject, and HTML body are required.");
@@ -85,6 +89,8 @@ export async function saveEmailTemplate(input: {
 
   const { data, error } = await query.select("*").single();
   if (error) throw error;
+  // Best-effort version history (never throws, so it can't block the save).
+  await recordTemplateVersion(data, { source: input.versionSource, note: input.versionNote, actorId: input.actorUserId });
   return data;
 }
 

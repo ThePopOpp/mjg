@@ -10,6 +10,7 @@ import {
   Columns2,
   Copy,
   Eye,
+  History,
   Image,
   LayoutTemplate,
   MousePointerClick,
@@ -25,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useDashboardActionToken } from "@/components/layout/dashboard-action-token";
+import { TemplateVersionHistory, useTemplateVersions, type TemplateVersionContent } from "@/components/email-templates/template-version-history";
 
 const sampleMergeData: Record<string, string> = {
   first_name: "Jeremy",
@@ -179,6 +181,9 @@ export function EmailTemplateForm({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [loadedFrom, setLoadedFrom] = useState<number | null>(null);
+  const { versions, loading: versionsLoading, error: versionsError, refresh: refreshVersions } = useTemplateVersions(editingId);
 
   const generatedHtml = useMemo(() => buildHtmlWithSchema(schema, preheader), [schema, preheader]);
   const effectiveHtml = editorMode === "visual" ? generatedHtml : htmlBody;
@@ -238,11 +243,40 @@ export function EmailTemplateForm({
     setHtmlBody(htmlToSave);
     setMessage(editingId ? "Template updated in Supabase." : "Template saved in Supabase.");
     setLoading(false);
+    setLoadedFrom(null);
+    void refreshVersions();
     router.refresh();
     onSaved?.();
   }
 
+  // Put an earlier version into the form, unsaved. Saving makes it current (live) and
+  // records it as a new version, so this is reviewable and reversible.
+  function loadVersion(version: TemplateVersionContent) {
+    const html = version.html_body ?? "";
+    const parsed = extractBuilderSchema(html);
+    setName(version.name ?? name);
+    setSubject(version.subject ?? subject);
+    setPreheader(version.preheader ?? "");
+    setCategory(version.category ?? "general");
+    setStatus((version.status as "draft" | "active" | "archived") ?? status);
+    setTextBody(version.text_body ?? "");
+    setHtmlBody(html);
+    if (parsed) {
+      setSchema(parsed);
+      setSelectedBlockId(parsed.blocks[0]?.id ?? "");
+      setRawHtmlPreview(false);
+      setEditorMode("visual");
+    } else {
+      setRawHtmlPreview(true);
+      setEditorMode("advanced");
+    }
+    setLoadedFrom(version.version_number);
+    setMessage(null);
+    setError(null);
+  }
+
   function resetForNewTemplate() {
+    setLoadedFrom(null);
     const next = createDefaultSchema();
     setEditingId(undefined);
     setName("");
@@ -349,10 +383,42 @@ export function EmailTemplateForm({
       </div>
 
       {editingId ? (
-        <div className="flex items-center justify-between rounded-md border bg-muted/50 p-3 text-sm">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/50 p-3 text-sm">
           <span>Editing existing template.</span>
-          <Button type="button" variant="outline" size="sm" onClick={resetForNewTemplate}>Create new instead</Button>
+          {versions[0] ? (
+            <span className="rounded bg-background px-2 py-0.5 text-xs text-muted-foreground">
+              Version {versions[0].version_number} · Saved {new Date(versions[0].created_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+            </span>
+          ) : null}
+          <div className="ml-auto flex gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => { setVersionsOpen(true); void refreshVersions(); }}>
+              <History className="h-4 w-4" /> Versions
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={resetForNewTemplate}>Create new instead</Button>
+          </div>
         </div>
+      ) : null}
+
+      {loadedFrom !== null ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-[#b88a4a] bg-[#b88a4a]/10 p-3 text-sm">
+          <span>
+            Loaded version {loadedFrom} into the editor. Nothing has changed yet. Click <strong>Save</strong> to make it the current template.
+            It goes live immediately for any automation that uses it.
+          </span>
+        </div>
+      ) : null}
+
+      {editingId ? (
+        <TemplateVersionHistory
+          templateId={editingId}
+          open={versionsOpen}
+          onOpenChange={setVersionsOpen}
+          versions={versions}
+          loading={versionsLoading}
+          error={versionsError}
+          renderPreview={(html) => buildPreviewHtml(renderMergeFields(html))}
+          onLoad={loadVersion}
+        />
       ) : null}
 
       <div className="rounded-md border bg-card p-3">
